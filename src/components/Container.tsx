@@ -4,10 +4,12 @@ import { getGlobalAudioContext } from '@waveform-playlist/playout';
 import { WaveformPlaylistProvider } from '@waveform-playlist/browser';
 import { LANGUAGE_SUPPORT, VOICES_DATALIST } from '~/data/voices';
 import { STORY_NARRATOR_ID, STORY_NARRATOR_NAME, type StoryDialogue, type StoryScript } from '~/lib/story-script';
-import { saveAudioOutput } from '~/lib/local-audio/indexeddb';
+import { getAudioOutput, saveAudioOutput } from '~/lib/local-audio/indexeddb';
+import type { StoryTimeline, TimelineClip } from '~/lib/story-timeline';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '~/components/ui/resizable';
 import { PlaylistWithDrag } from './container/PlaylistWithDrag';
 import { ScriptNotebook } from './script/ScriptNotebook';
+import { exportTimelineVideo, type VideoExportFormat } from './container/video-export';
 import {
   INITIAL_SEED_AUDIO,
   createTemplateTracks,
@@ -31,10 +33,13 @@ interface PendingMediaClip {
 }
 
 interface MultiClipExampleProps {
+  storyId?: string;
   pendingMediaClip?: PendingMediaClip | null;
   onPendingMediaClipHandled?: (id: string) => void;
   initialStoryScript?: StoryScript | null;
+  initialStoryTimeline?: StoryTimeline | null;
   onStoryScriptChange?: (script: StoryScript) => void;
+  onStoryTimelineChange?: (timeline: StoryTimeline) => void;
 }
 
 const DEFAULT_NARRATOR_VOICE = VOICES_DATALIST[0]?.name ?? 'Shubh';
@@ -97,11 +102,80 @@ function areDialoguesEqual(a: StoryDialogue[], b: StoryDialogue[]): boolean {
   return true;
 }
 
+function getClipSampleRate(clip: any): number {
+  const sampleRate = Number(clip?.sampleRate || clip?.audioBuffer?.sampleRate || 44100);
+  return sampleRate > 0 ? sampleRate : 44100;
+}
+
+function serializeTimeline(tracks: ClipTrack[], selectedInputCharacterId: string): StoryTimeline {
+  return {
+    version: 1,
+    selectedInputCharacterId,
+    updatedAt: new Date().toISOString(),
+    tracks: tracks.map((track) => ({
+      id: track.id,
+      name: track.name,
+      clips: track.clips.map((clip: any) => {
+        const metadata = (clip.metadata ?? {}) as Partial<TimelineClip>;
+        const sampleRate = getClipSampleRate(clip);
+        const durationSamples = Number(clip?.durationSamples || clip?.audioBuffer?.length || 0);
+        const startSample = Number(clip?.startSample || 0);
+        const sourceDurationSamples = Number(clip?.sourceDurationSamples || clip?.audioBuffer?.length || durationSamples);
+
+        return {
+          id: String(clip.id || crypto.randomUUID()),
+          name: String(clip.name || 'Clip'),
+          trackName: track.name,
+          audioOutputId: metadata.audioOutputId ?? null,
+          cloudAssetId: metadata.cloudAssetId ?? null,
+          remoteUrl: metadata.remoteUrl ?? null,
+          mimeType: metadata.mimeType ?? null,
+          source: metadata.source ?? 'generated',
+          startSample,
+          durationSamples,
+          offsetSamples: Number(clip?.offsetSamples || 0),
+          sourceDurationSamples,
+          sampleRate,
+          durationMs: metadata.durationMs ?? Math.round((durationSamples / sampleRate) * 1000),
+          storyId: metadata.storyId ?? null,
+          dialogueId: metadata.dialogueId ?? null,
+          text: metadata.text ?? null,
+          languageCode: metadata.languageCode ?? null,
+          characterId: metadata.characterId ?? null,
+          characterName: metadata.characterName ?? track.name,
+          createdAt: metadata.createdAt ?? null,
+        };
+      }),
+    })),
+  };
+}
+
+async function decodeTimelineClip(audioContext: AudioContext, clip: TimelineClip): Promise<AudioBuffer | null> {
+  if (clip.audioOutputId) {
+    const output = await getAudioOutput(clip.audioOutputId);
+    if (output) {
+      return audioContext.decodeAudioData(await output.blob.arrayBuffer());
+    }
+  }
+
+  if (clip.remoteUrl) {
+    const response = await fetch(clip.remoteUrl);
+    if (response.ok) {
+      return audioContext.decodeAudioData(await response.arrayBuffer());
+    }
+  }
+
+  return null;
+}
+
 export function MultiClipExample({
+  storyId,
   pendingMediaClip,
   onPendingMediaClipHandled,
   initialStoryScript,
+  initialStoryTimeline,
   onStoryScriptChange,
+  onStoryTimelineChange,
 }: MultiClipExampleProps) {
   const initialCharacters = buildInitialCharacters(initialStoryScript);
   const [tracks, setTracks] = useState<ClipTrack[]>(() =>
@@ -111,6 +185,8 @@ export function MultiClipExample({
   const [loadedCount, setLoadedCount] = useState(0);
   const [applyingClipEffect, setApplyingClipEffect] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [exportingVideo, setExportingVideo] = useState(false);
+  const [videoExportStatus, setVideoExportStatus] = useState<string | null>(null);
   const [narratorVoice, setNarratorVoice] = useState(() => buildInitialNarratorVoice(initialStoryScript));
   const [characters, setCharacters] = useState<StoryCharacter[]>(() => initialCharacters);
   const [dialogues, setDialogues] = useState<StoryDialogue[]>(() => buildInitialDialogues(initialStoryScript));
@@ -122,6 +198,8 @@ export function MultiClipExample({
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const lastHandledPendingClipRef = useRef<string | null>(null);
+  const timelineHydratedRef = useRef(false);
+  const generatedAudioMetaByBase64Ref = useRef<Map<string, Partial<TimelineClip>>>(new Map());
 
   const castMembers = useMemo<StoryCastMember[]>(
     () => [
@@ -145,22 +223,41 @@ export function MultiClipExample({
   }, []);
 
   const persistBlobToIndexedDb = useCallback(
-    async (input: { source: 'generated' | 'recorded'; name: string; mimeType: string; blob: Blob; durationMs?: number | null }) => {
-      await saveAudioOutput({
+    async (input: {
+      source: 'generated' | 'recorded';
+      name: string;
+      mimeType: string;
+      blob: Blob;
+      durationMs?: number | null;
+      storyId?: string | null;
+      text?: string | null;
+      languageCode?: string | null;
+      characterId?: string | null;
+      characterName?: string | null;
+      meta?: Record<string, unknown>;
+    }) => {
+      const saved = await saveAudioOutput({
         source: input.source,
         name: input.name,
         mimeType: input.mimeType,
         blob: input.blob,
         bytes: input.blob.size,
         durationMs: input.durationMs ?? null,
+        storyId: input.storyId ?? null,
+        text: input.text ?? null,
+        languageCode: input.languageCode ?? null,
+        characterId: input.characterId ?? null,
+        characterName: input.characterName ?? null,
+        meta: input.meta ?? {},
       });
       notifyOutputsChanged();
+      return saved;
     },
     [notifyOutputsChanged],
   );
 
-  const appendToTrack = useCallback((targetTrackName: string, audioBuffer: AudioBuffer, clipName: string) => {
-    setTracks((prev) => appendAudioBufferToTrack(prev, targetTrackName, audioBuffer, clipName));
+  const appendToTrack = useCallback((targetTrackName: string, audioBuffer: AudioBuffer, clipName: string, metadata?: Record<string, unknown>) => {
+    setTracks((prev) => appendAudioBufferToTrack(prev, targetTrackName, audioBuffer, clipName, metadata));
   }, []);
 
   const handleDialoguesChange = useCallback((nextDialogues: StoryDialogue[]) => {
@@ -203,6 +300,77 @@ export function MultiClipExample({
   }, [castMembers]);
 
   useEffect(() => {
+    if (timelineHydratedRef.current || !initialStoryTimeline?.tracks?.some((track) => track.clips.length)) {
+      timelineHydratedRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+
+    const hydrateTimeline = async () => {
+      try {
+        const audioContext = getGlobalAudioContext();
+        const nextTracks = createTemplateTracks(
+          initialStoryTimeline.tracks.map((track) => track.name).filter(Boolean),
+        );
+
+        for (const savedTrack of initialStoryTimeline.tracks) {
+          for (const savedClip of savedTrack.clips) {
+            const audioBuffer = await decodeTimelineClip(audioContext, savedClip);
+            if (!audioBuffer || cancelled) {
+              continue;
+            }
+
+            const startTime = savedClip.sampleRate > 0 ? savedClip.startSample / savedClip.sampleRate : 0;
+            const metadata = {
+              ...savedClip,
+              trackName: savedTrack.name,
+            };
+
+            const hydratedTracks = appendAudioBufferToTrackAtTime(
+              nextTracks,
+              savedTrack.name,
+              audioBuffer,
+              savedClip.name,
+              Math.max(0, startTime),
+              metadata,
+            );
+            nextTracks.splice(0, nextTracks.length, ...hydratedTracks);
+          }
+        }
+
+        if (!cancelled) {
+          setTracks(syncTracksWithNames(nextTracks, castMembers.map((member) => member.name)));
+          if (initialStoryTimeline.selectedInputCharacterId) {
+            setSelectedInputCharacterId(initialStoryTimeline.selectedInputCharacterId);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Failed to hydrate saved timeline:', err);
+          setError(err as Error);
+        }
+      } finally {
+        timelineHydratedRef.current = true;
+      }
+    };
+
+    void hydrateTimeline();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [castMembers, initialStoryTimeline]);
+
+  useEffect(() => {
+    if (!onStoryTimelineChange || !timelineHydratedRef.current) {
+      return;
+    }
+
+    onStoryTimelineChange(serializeTimeline(tracks, selectedInputCharacterId));
+  }, [onStoryTimelineChange, selectedInputCharacterId, tracks]);
+
+  useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
 
@@ -216,6 +384,11 @@ export function MultiClipExample({
     const audioContext = getGlobalAudioContext();
 
     const loadSeedAudio = async () => {
+      if (initialStoryTimeline?.tracks?.some((track) => track.clips.length)) {
+        setLoadedCount(INITIAL_SEED_AUDIO.length);
+        return;
+      }
+
       for (const seed of INITIAL_SEED_AUDIO) {
         try {
           const response = await fetch(seed.src);
@@ -227,7 +400,14 @@ export function MultiClipExample({
           const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
 
           if (!cancelled) {
-            appendToTrack(seed.track, audioBuffer, seed.label);
+            appendToTrack(seed.track, audioBuffer, seed.label, {
+              source: 'seed',
+              remoteUrl: seed.src,
+              mimeType: 'audio/wav',
+              durationMs: Math.round(audioBuffer.duration * 1000),
+              characterName: seed.track,
+              createdAt: new Date().toISOString(),
+            });
             setLoadedCount((prev) => prev + 1);
           }
         } catch (err) {
@@ -244,7 +424,7 @@ export function MultiClipExample({
     return () => {
       cancelled = true;
     };
-  }, [appendToTrack]);
+  }, [appendToTrack, initialStoryTimeline]);
 
   useEffect(() => {
     return () => {
@@ -271,7 +451,15 @@ export function MultiClipExample({
         const audioContext = getGlobalAudioContext();
         const arrayBuffer = await pendingMediaClip.file.arrayBuffer();
         const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-        appendToTrack(selectedInputTrackName, audioBuffer, pendingMediaClip.file.name);
+        appendToTrack(selectedInputTrackName, audioBuffer, pendingMediaClip.file.name, {
+          source: 'uploaded',
+          mimeType: pendingMediaClip.file.type || null,
+          durationMs: Math.round(audioBuffer.duration * 1000),
+          storyId: storyId ?? null,
+          characterId: selectedInputCharacterId,
+          characterName: selectedInputTrackName,
+          createdAt: new Date().toISOString(),
+        });
       } catch (err) {
         console.error('Failed to add media from library:', err);
         setError(err as Error);
@@ -281,10 +469,24 @@ export function MultiClipExample({
     };
 
     void addPendingMedia();
-  }, [appendToTrack, onPendingMediaClipHandled, pendingMediaClip, selectedInputTrackName]);
+  }, [appendToTrack, onPendingMediaClipHandled, pendingMediaClip, selectedInputCharacterId, selectedInputTrackName, storyId]);
 
   const handleGenerateDialogueAudio = useCallback(
-    async ({ text, voice, languageCode }: { text: string; voice: string; languageCode: string }) => {
+    async ({
+      text,
+      voice,
+      languageCode,
+      dialogueId,
+      characterId,
+      characterName,
+    }: {
+      text: string;
+      voice: string;
+      languageCode: string;
+      dialogueId: string;
+      characterId: string;
+      characterName: string;
+    }) => {
       const trimmedText = text.trim();
       if (!trimmedText) {
         return null;
@@ -299,6 +501,10 @@ export function MultiClipExample({
           text: trimmedText,
           voice,
           languageCode,
+          storyId,
+          dialogueId,
+          characterId,
+          characterName,
         }),
       });
 
@@ -307,7 +513,14 @@ export function MultiClipExample({
         warning?: string | null;
         audioBase64?: string | null;
         mimeType?: string;
+        durationMs?: number | null;
         persistTarget?: 'indexeddb' | 'cloud' | 'indexeddb_fallback';
+        cloudAsset?: {
+          id: string;
+          remoteUrl: string;
+          durationMs: number | null;
+          createdAt: string;
+        } | null;
       };
 
       if (!response.ok) {
@@ -317,19 +530,49 @@ export function MultiClipExample({
       const audioBase64 = payload.audioBase64 ?? null;
       const mimeType = payload.mimeType || 'audio/wav';
       const persistTarget = payload.persistTarget ?? 'indexeddb';
+      let generatedMetadata: Partial<TimelineClip> = {
+        source: 'generated',
+        storyId: storyId ?? null,
+        dialogueId,
+        text: trimmedText,
+        languageCode,
+        characterId,
+        characterName,
+        mimeType,
+        createdAt: new Date().toISOString(),
+      };
 
       if (audioBase64 && (persistTarget === 'indexeddb' || persistTarget === 'indexeddb_fallback')) {
         const blob = base64ToBlob(audioBase64, mimeType);
-        await persistBlobToIndexedDb({
+        const saved = await persistBlobToIndexedDb({
           source: 'generated',
           name: `generated-${Date.now()}.wav`,
           mimeType,
           blob,
-          durationMs: null,
+          durationMs: payload.durationMs ?? null,
+          storyId: storyId ?? null,
+          text: trimmedText,
+          languageCode,
+          characterId,
+          characterName,
+          meta: { dialogueId, voice },
         });
+        generatedMetadata = {
+          ...generatedMetadata,
+          audioOutputId: saved.id,
+          durationMs: saved.durationMs,
+          createdAt: saved.createdAt,
+        };
       }
 
       if (persistTarget === 'cloud') {
+        generatedMetadata = {
+          ...generatedMetadata,
+          cloudAssetId: payload.cloudAsset?.id ?? null,
+          remoteUrl: payload.cloudAsset?.remoteUrl ?? null,
+          durationMs: payload.cloudAsset?.durationMs ?? payload.durationMs ?? null,
+          createdAt: payload.cloudAsset?.createdAt ?? generatedMetadata.createdAt,
+        };
         notifyOutputsChanged();
       }
 
@@ -337,9 +580,13 @@ export function MultiClipExample({
         console.warn(payload.warning);
       }
 
+      if (audioBase64) {
+        generatedAudioMetaByBase64Ref.current.set(audioBase64, generatedMetadata);
+      }
+
       return audioBase64;
     },
-    [notifyOutputsChanged, persistBlobToIndexedDb],
+    [notifyOutputsChanged, persistBlobToIndexedDb, storyId],
   );
 
   const handleAppendGeneratedAudioToCharacterTrack = useCallback(
@@ -353,9 +600,14 @@ export function MultiClipExample({
         const audioContext = getGlobalAudioContext();
         const wavBuffer = await base64ToBlob(audioBase64, 'audio/wav').arrayBuffer();
         const audioBuffer = await audioContext.decodeAudioData(wavBuffer);
+        const metadata = generatedAudioMetaByBase64Ref.current.get(audioBase64) ?? {};
         setTracks((prev) => {
           const startTime = getTimelineEndTime(prev);
-          return appendAudioBufferToTrackAtTime(prev, targetCharacter.name, audioBuffer, clipName, startTime);
+          return appendAudioBufferToTrackAtTime(prev, targetCharacter.name, audioBuffer, clipName, startTime, {
+            ...metadata,
+            characterId,
+            characterName: targetCharacter.name,
+          });
         });
       } catch (err) {
         setError(err as Error);
@@ -380,7 +632,15 @@ export function MultiClipExample({
       for (const file of files) {
         const arrayBuffer = await file.arrayBuffer();
         const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-        appendToTrack(selectedInputTrackName, audioBuffer, file.name);
+        appendToTrack(selectedInputTrackName, audioBuffer, file.name, {
+          source: 'uploaded',
+          mimeType: file.type || null,
+          durationMs: Math.round(audioBuffer.duration * 1000),
+          storyId: storyId ?? null,
+          characterId: selectedInputCharacterId,
+          characterName: selectedInputTrackName,
+          createdAt: new Date().toISOString(),
+        });
       }
     } catch (err) {
       console.error('Failed to add local audio:', err);
@@ -415,13 +675,24 @@ export function MultiClipExample({
           const audioContext = getGlobalAudioContext();
           const arrayBuffer = await blob.arrayBuffer();
           const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-          appendToTrack(selectedInputTrackName, audioBuffer, 'Mic Recording');
+          let recordingMetadata: Partial<TimelineClip> = {
+            source: 'recorded',
+            storyId: storyId ?? null,
+            characterId: selectedInputCharacterId,
+            characterName: selectedInputTrackName,
+            mimeType: blob.type || 'audio/webm',
+            durationMs: Math.round(audioBuffer.duration * 1000),
+            createdAt: new Date().toISOString(),
+          };
 
           const recordingName = `mic-recording-${Date.now()}.${blob.type.includes('wav') ? 'wav' : 'webm'}`;
           const recordingFile = new File([blob], recordingName, { type: blob.type || 'audio/webm' });
           const formData = new FormData();
           formData.append('audio', recordingFile);
           formData.append('durationMs', String(Math.round(audioBuffer.duration * 1000)));
+          formData.append('storyId', storyId ?? '');
+          formData.append('characterId', selectedInputCharacterId);
+          formData.append('characterName', selectedInputTrackName);
 
           const uploadResponse = await fetch('/api/audio/upload-recording', {
             method: 'POST',
@@ -432,6 +703,7 @@ export function MultiClipExample({
             error?: string;
             warning?: string | null;
             persistTarget?: 'indexeddb' | 'cloud' | 'indexeddb_fallback';
+            cloudAsset?: { id: string; remoteUrl: string; durationMs: number | null; createdAt: string } | null;
           };
 
           if (!uploadResponse.ok) {
@@ -439,22 +711,35 @@ export function MultiClipExample({
           }
 
           if (uploadPayload.persistTarget === 'indexeddb' || uploadPayload.persistTarget === 'indexeddb_fallback') {
-            await persistBlobToIndexedDb({
+            const saved = await persistBlobToIndexedDb({
               source: 'recorded',
               name: recordingFile.name,
               mimeType: recordingFile.type || 'audio/webm',
               blob,
               durationMs: Math.round(audioBuffer.duration * 1000),
+              storyId: storyId ?? null,
+              characterId: selectedInputCharacterId,
+              characterName: selectedInputTrackName,
             });
+            recordingMetadata = { ...recordingMetadata, audioOutputId: saved.id, createdAt: saved.createdAt };
           }
 
           if (uploadPayload.persistTarget === 'cloud') {
+            recordingMetadata = {
+              ...recordingMetadata,
+              cloudAssetId: uploadPayload.cloudAsset?.id ?? null,
+              remoteUrl: uploadPayload.cloudAsset?.remoteUrl ?? null,
+              durationMs: uploadPayload.cloudAsset?.durationMs ?? recordingMetadata.durationMs,
+              createdAt: uploadPayload.cloudAsset?.createdAt ?? recordingMetadata.createdAt,
+            };
             notifyOutputsChanged();
           }
 
           if (uploadPayload.warning) {
             console.warn(uploadPayload.warning);
           }
+
+          appendToTrack(selectedInputTrackName, audioBuffer, 'Mic Recording', recordingMetadata);
         } catch (err) {
           console.error('Failed to process recording:', err);
           try {
@@ -500,6 +785,30 @@ export function MultiClipExample({
 
     setRecording(false);
   };
+
+  const handleExportVideo = useCallback(
+    async (format: VideoExportFormat) => {
+      try {
+        setExportingVideo(true);
+        setVideoExportStatus('Preparing export...');
+        await exportTimelineVideo({
+          tracks,
+          dialogues,
+          castMembers: castMembers.map((member) => ({ id: member.id, name: member.name })),
+          format,
+          onProgress: setVideoExportStatus,
+        });
+        setVideoExportStatus('Download ready.');
+        window.setTimeout(() => setVideoExportStatus(null), 2500);
+      } catch (err) {
+        console.error('Failed to export video:', err);
+        setError(err as Error);
+      } finally {
+        setExportingVideo(false);
+      }
+    },
+    [castMembers, dialogues, tracks],
+  );
 
   const handleAddCharacter = useCallback(
     (input: { name: string; voice: string }) => {
@@ -547,6 +856,61 @@ export function MultiClipExample({
             clips: track.clips.filter((clip) => clip.id !== clipId),
           },
       ),
+    );
+  }, []);
+
+  const handleReorderTrackClips = useCallback((trackId: string, sourceClipId: string, targetClipId: string) => {
+    setTracks((prev) =>
+      prev.map((track) => {
+        if (track.id !== trackId) {
+          return track;
+        }
+
+        const sourceIndex = track.clips.findIndex((clip) => clip.id === sourceClipId);
+        const targetIndex = track.clips.findIndex((clip) => clip.id === targetClipId);
+        if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
+          return track;
+        }
+
+        const reordered = [...track.clips];
+        const [movedClip] = reordered.splice(sourceIndex, 1);
+        if (!movedClip) {
+          return track;
+        }
+
+        const insertionIndex = targetIndex;
+        reordered.splice(insertionIndex, 0, movedClip);
+
+        const baseStartSeconds = track.clips.reduce((minStart, clip) => {
+          const sampleRate = Number(clip?.sampleRate || clip?.audioBuffer?.sampleRate || 44100);
+          const safeSampleRate = sampleRate > 0 ? sampleRate : 44100;
+          const clipStartSeconds = Number.isFinite(Number(clip?.startSample)) ? Number(clip.startSample) / safeSampleRate : 0;
+          return Math.min(minStart, clipStartSeconds);
+        }, Number.POSITIVE_INFINITY);
+
+        let cursorSeconds = Number.isFinite(baseStartSeconds) ? Math.max(0, baseStartSeconds) : 0;
+        const arranged = reordered.map((clip) => {
+          const sampleRate = Number(clip?.sampleRate || clip?.audioBuffer?.sampleRate || 44100);
+          const safeSampleRate = sampleRate > 0 ? sampleRate : 44100;
+          const durationSamples =
+            Number.isFinite(Number(clip?.durationSamples)) && safeSampleRate > 0
+              ? Number(clip.durationSamples)
+              : Number(clip?.sourceDurationSamples || clip?.audioBuffer?.length || 0);
+          const durationSeconds = durationSamples / safeSampleRate;
+
+          const nextClip = {
+            ...clip,
+            startSample: Math.round(cursorSeconds * safeSampleRate),
+          };
+          cursorSeconds += Math.max(0, durationSeconds);
+          return nextClip;
+        });
+
+        return {
+          ...track,
+          clips: arranged,
+        };
+      }),
     );
   }, []);
 
@@ -661,6 +1025,7 @@ export function MultiClipExample({
               onTracksChange={setTracks}
               onRemoveTrack={handleRemoveTrack}
               onRemoveClip={handleRemoveClip}
+              onReorderTrackClips={handleReorderTrackClips}
               onApplyClipEffect={handleApplyClipEffect}
               applyingClipEffect={applyingClipEffect}
               loading={loading}
@@ -673,6 +1038,9 @@ export function MultiClipExample({
               onStartRecording={handleStartRecording}
               onStopRecording={handleStopRecording}
               recording={recording}
+              onExportVideo={handleExportVideo}
+              exportingVideo={exportingVideo}
+              exportStatus={videoExportStatus}
             />
           </WaveformPlaylistProvider>
         </ResizablePanel>

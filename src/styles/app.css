@@ -91,6 +91,7 @@
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   --sidebar-width: 16.5rem;
+  --sidebar-width-icon: 3.5rem;
 }
 
 

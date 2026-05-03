@@ -6,13 +6,14 @@ import {
   createRootRoute,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+
 import * as React from 'react'
+
 import { DefaultCatchBoundary } from '~/components/DefaultCatchBoundary'
 import { NotFound } from '~/components/NotFound'
 import { ThemeToggle } from '~/components/theme-toggle'
 import { getThemeServerFn } from '~/lib/theme'
 import appCss from '~/styles/app.css?url'
-import transliterateCSS from "react-transliterate/dist/index.css?url";
 
 import { seo } from '~/utils/seo'
 import { TooltipProvider } from "~/components/ui/tooltip"
@@ -39,7 +40,6 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
-      { rel: 'stylesheet', href: transliterateCSS },
       {
         rel: 'apple-touch-icon',
         sizes: '180x180',

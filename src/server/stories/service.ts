@@ -4,6 +4,7 @@ import { and, desc, eq } from 'drizzle-orm';
 
 import { stories } from '~/db/schema';
 import { STORY_DEFAULT_LANGUAGE_CODE, normalizeStoryScript, type StoryScript } from '~/lib/story-script';
+import { normalizeStoryTimeline, type StoryTimeline } from '~/lib/story-timeline';
 import { db } from '~/server/db';
 import { generateInitialStoryScript } from '~/server/stories/generator';
 
@@ -16,6 +17,7 @@ export interface StorySummary {
 
 export interface StoryDetail extends StorySummary {
   script: StoryScript;
+  timeline: StoryTimeline;
 }
 
 function buildStoryId(prompt: string): string {
@@ -42,6 +44,7 @@ function toStoryDetail(row: typeof stories.$inferSelect): StoryDetail {
   return {
     ...toStorySummary(row),
     script: normalizeStoryScript(row.scriptJson, row.prompt),
+    timeline: normalizeStoryTimeline(row.timelineJson),
   };
 }
 
@@ -105,6 +108,40 @@ export async function updateStoryScriptForUser(
       scriptJson: script,
       updatedAt: now,
     })
+    .where(and(eq(stories.userId, userId), eq(stories.id, storyId)))
+    .returning();
+
+  if (!updated) {
+    return null;
+  }
+
+  return toStoryDetail(updated);
+}
+
+export async function updateStoryForUser(
+  userId: string,
+  storyId: string,
+  input: {
+    script?: StoryScript;
+    timeline?: StoryTimeline;
+  },
+): Promise<StoryDetail | null> {
+  const now = new Date();
+  const updateValues: Partial<typeof stories.$inferInsert> = {
+    updatedAt: now,
+  };
+
+  if (input.script) {
+    updateValues.scriptJson = input.script;
+  }
+
+  if (input.timeline) {
+    updateValues.timelineJson = input.timeline;
+  }
+
+  const [updated] = await db
+    .update(stories)
+    .set(updateValues)
     .where(and(eq(stories.userId, userId), eq(stories.id, storyId)))
     .returning();
 

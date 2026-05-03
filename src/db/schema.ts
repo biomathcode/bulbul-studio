@@ -1,6 +1,7 @@
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import type { StoryScript } from '../lib/story-script';
+import type { StoryTimeline } from '../lib/story-timeline';
 
 export const storageModeEnum = pgEnum('storage_mode', ['local', 'cloud']);
 export const storageProviderEnum = pgEnum('storage_provider', ['cloudinary', 'r2', 's3', 'azure']);
@@ -117,10 +118,21 @@ export const cloudAudioAssets = pgTable(
     bytes: integer('bytes').notNull(),
     durationMs: integer('durationMs'),
     originalName: text('originalName').notNull(),
+    storyId: text('storyId'),
+    text: text('text'),
+    languageCode: text('languageCode'),
+    characterId: text('characterId'),
+    characterName: text('characterName'),
     metadataJson: jsonb('metadataJson').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('createdAt', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
-  (table) => [index('cloud_audio_assets_user_idx').on(table.userId), index('cloud_audio_assets_created_idx').on(table.createdAt)],
+  (table) => [
+    index('cloud_audio_assets_user_idx').on(table.userId),
+    index('cloud_audio_assets_created_idx').on(table.createdAt),
+    index('cloud_audio_assets_story_idx').on(table.storyId),
+    index('cloud_audio_assets_language_idx').on(table.languageCode),
+    index('cloud_audio_assets_character_idx').on(table.characterId),
+  ],
 );
 
 export const stories = pgTable(
@@ -132,6 +144,7 @@ export const stories = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     prompt: text('prompt').notNull(),
     scriptJson: jsonb('scriptJson').$type<StoryScript | null>(),
+    timelineJson: jsonb('timelineJson').$type<StoryTimeline | null>(),
     createdAt: timestamp('createdAt', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updatedAt', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },

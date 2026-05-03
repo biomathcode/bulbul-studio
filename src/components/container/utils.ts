@@ -37,6 +37,7 @@ export function appendAudioBufferToTrackAtTime(
   audioBuffer: AudioBuffer,
   clipName: string,
   startTime: number,
+  metadata?: Record<string, unknown>,
 ): ClipTrack[] {
   return tracks.map((track) => {
     if (track.name !== targetTrackName) {
@@ -53,7 +54,7 @@ export function appendAudioBufferToTrackAtTime(
 
     return {
       ...track,
-      clips: [...track.clips, clip],
+      clips: [...track.clips, { ...clip, metadata }],
     };
   });
 }
@@ -63,10 +64,11 @@ export function appendAudioBufferToTrack(
   targetTrackName: string,
   audioBuffer: AudioBuffer,
   clipName: string,
+  metadata?: Record<string, unknown>,
 ): ClipTrack[] {
   const targetTrack = tracks.find((track) => track.name === targetTrackName);
   const startTime = targetTrack ? getTrackEndTime(targetTrack) : 0;
-  return appendAudioBufferToTrackAtTime(tracks, targetTrackName, audioBuffer, clipName, startTime);
+  return appendAudioBufferToTrackAtTime(tracks, targetTrackName, audioBuffer, clipName, startTime, metadata);
 }
 
 export type ClipEffectId = 'distortion' | 'delay' | 'lowpass' | 'highpass' | 'bitcrusher' | 'chorus';

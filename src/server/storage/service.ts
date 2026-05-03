@@ -32,6 +32,12 @@ export interface CloudAssetResponse {
   bytes: number;
   durationMs: number | null;
   originalName: string;
+  storyId: string | null;
+  text: string | null;
+  languageCode: string | null;
+  characterId: string | null;
+  characterName: string | null;
+  metadata: Record<string, unknown>;
   createdAt: string;
 }
 
@@ -70,6 +76,12 @@ function toCloudAssetResponse(asset: typeof cloudAudioAssets.$inferSelect): Clou
     bytes: asset.bytes,
     durationMs: asset.durationMs ?? null,
     originalName: asset.originalName,
+    storyId: asset.storyId ?? null,
+    text: asset.text ?? null,
+    languageCode: asset.languageCode ?? null,
+    characterId: asset.characterId ?? null,
+    characterName: asset.characterName ?? null,
+    metadata: asset.metadataJson ?? {},
     createdAt: asset.createdAt.toISOString(),
   };
 }
@@ -281,6 +293,12 @@ export async function persistAudioForUser(input: {
   bytes: Buffer;
   originalName: string;
   durationMs?: number | null;
+  storyId?: string | null;
+  text?: string | null;
+  languageCode?: string | null;
+  characterId?: string | null;
+  characterName?: string | null;
+  metadata?: Record<string, unknown>;
 }): Promise<PersistAudioResult> {
   const preference = await getOrCreateStoragePreferences(input.userId);
 
@@ -328,7 +346,12 @@ export async function persistAudioForUser(input: {
         bytes: uploadResult.bytes,
         durationMs: input.durationMs ?? null,
         originalName: input.originalName,
-        metadataJson: uploadResult.metadata ?? {},
+        storyId: input.storyId ?? null,
+        text: input.text ?? null,
+        languageCode: input.languageCode ?? null,
+        characterId: input.characterId ?? null,
+        characterName: input.characterName ?? null,
+        metadataJson: { ...(input.metadata ?? {}), ...(uploadResult.metadata ?? {}) },
       })
       .returning();
 

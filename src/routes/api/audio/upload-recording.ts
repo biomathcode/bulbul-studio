@@ -17,6 +17,9 @@ export const Route = createFileRoute('/api/audio/upload-recording')({
 
         const durationValue = formData.get('durationMs');
         const durationMs = typeof durationValue === 'string' && durationValue.length > 0 ? Number(durationValue) : null;
+        const storyId = formData.get('storyId');
+        const characterId = formData.get('characterId');
+        const characterName = formData.get('characterName');
 
         const bytes = Buffer.from(await file.arrayBuffer());
         const persist = await persistAudioForUser({
@@ -26,6 +29,9 @@ export const Route = createFileRoute('/api/audio/upload-recording')({
           bytes,
           originalName: file.name || `recording-${Date.now()}.webm`,
           durationMs: Number.isFinite(durationMs) ? durationMs : null,
+          storyId: typeof storyId === 'string' && storyId ? storyId : null,
+          characterId: typeof characterId === 'string' && characterId ? characterId : null,
+          characterName: typeof characterName === 'string' && characterName ? characterName : null,
         });
 
         return Response.json({

@@ -1,6 +1,6 @@
 export const LOCAL_AUDIO_DB_NAME = 'bulbul_studio_media';
 export const LOCAL_AUDIO_STORE_NAME = 'audio_outputs';
-const LOCAL_AUDIO_DB_VERSION = 1;
+const LOCAL_AUDIO_DB_VERSION = 2;
 
 export type LocalAudioSource = 'generated' | 'recorded';
 
@@ -12,6 +12,11 @@ export interface LocalAudioOutput {
   blob: Blob;
   bytes: number;
   durationMs: number | null;
+  storyId: string | null;
+  text: string | null;
+  languageCode: string | null;
+  characterId: string | null;
+  characterName: string | null;
   createdAt: string;
   meta: Record<string, unknown>;
 }
@@ -33,6 +38,18 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(LOCAL_AUDIO_STORE_NAME)) {
         const store = db.createObjectStore(LOCAL_AUDIO_STORE_NAME, { keyPath: 'id' });
         store.createIndex('createdAt', 'createdAt', { unique: false });
+        store.createIndex('source', 'source', { unique: false });
+        store.createIndex('storyId', 'storyId', { unique: false });
+        store.createIndex('languageCode', 'languageCode', { unique: false });
+        store.createIndex('characterId', 'characterId', { unique: false });
+      } else {
+        const store = request.transaction?.objectStore(LOCAL_AUDIO_STORE_NAME);
+        if (store) {
+          if (!store.indexNames.contains('source')) store.createIndex('source', 'source', { unique: false });
+          if (!store.indexNames.contains('storyId')) store.createIndex('storyId', 'storyId', { unique: false });
+          if (!store.indexNames.contains('languageCode')) store.createIndex('languageCode', 'languageCode', { unique: false });
+          if (!store.indexNames.contains('characterId')) store.createIndex('characterId', 'characterId', { unique: false });
+        }
       }
     };
 
@@ -78,6 +95,11 @@ export async function saveAudioOutput(input: {
   blob: Blob;
   bytes?: number;
   durationMs?: number | null;
+  storyId?: string | null;
+  text?: string | null;
+  languageCode?: string | null;
+  characterId?: string | null;
+  characterName?: string | null;
   createdAt?: string;
   meta?: Record<string, unknown>;
 }): Promise<LocalAudioOutput> {
@@ -90,6 +112,11 @@ export async function saveAudioOutput(input: {
     blob: input.blob,
     bytes: input.bytes ?? input.blob.size,
     durationMs: input.durationMs ?? null,
+    storyId: input.storyId ?? null,
+    text: input.text ?? null,
+    languageCode: input.languageCode ?? null,
+    characterId: input.characterId ?? null,
+    characterName: input.characterName ?? null,
     createdAt: input.createdAt ?? now,
     meta: input.meta ?? {},
   };
@@ -113,6 +140,16 @@ export async function listAudioOutputs(): Promise<LocalAudioOutput[]> {
         const records = (request.result as LocalAudioOutput[]).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         resolve(records);
       };
+      request.onerror = () => reject(request.error);
+    }),
+  );
+}
+
+export async function getAudioOutput(id: string): Promise<LocalAudioOutput | null> {
+  return withStore('readonly', (store) =>
+    new Promise<LocalAudioOutput | null>((resolve, reject) => {
+      const request = store.get(id);
+      request.onsuccess = () => resolve((request.result as LocalAudioOutput | undefined) ?? null);
       request.onerror = () => reject(request.error);
     }),
   );

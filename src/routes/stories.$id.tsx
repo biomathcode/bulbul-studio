@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import RecorderContainer from 'src/components/Container';
+import RecorderContainer from '~/components/Container';
 import { AppSidebar } from '~/components/app-sidebar';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '~/components/ui/sidebar';
 import type { StorageMode, StorageProvider } from '~/db/schema';
 import { authClient } from '~/lib/auth-client';
 import type { StoryScript } from '~/lib/story-script';
+import type { StoryTimeline } from '~/lib/story-timeline';
 
 interface PendingMediaClip {
   id: string;
@@ -24,6 +25,7 @@ interface StoryDetail {
   createdAt: string;
   updatedAt: string;
   script: StoryScript;
+  timeline: StoryTimeline;
 }
 
 export const Route = createFileRoute('/stories/$id')({
@@ -45,8 +47,11 @@ function StoryRouteComponent() {
   const [scriptSaveError, setScriptSaveError] = useState<string | null>(null);
 
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timelineSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestSaveVersionRef = useRef(0);
+  const latestTimelineSaveVersionRef = useRef(0);
   const lastSavedScriptRef = useRef<string | null>(null);
+  const lastSavedTimelineRef = useRef<string | null>(null);
 
   const user = useMemo(() => {
     const data = sessionState.data as { user?: { name?: string; email?: string; image?: string } } | null;
@@ -95,6 +100,7 @@ function StoryRouteComponent() {
 
       setStory(payload.story);
       lastSavedScriptRef.current = JSON.stringify(payload.story.script);
+      lastSavedTimelineRef.current = JSON.stringify(payload.story.timeline);
     } catch (error) {
       setStoryError((error as Error).message);
       setStory(null);
@@ -123,16 +129,25 @@ function StoryRouteComponent() {
     setScriptSaving(false);
     setScriptSaveError(null);
     latestSaveVersionRef.current = 0;
+    latestTimelineSaveVersionRef.current = 0;
 
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = null;
+    }
+    if (timelineSaveTimeoutRef.current) {
+      clearTimeout(timelineSaveTimeoutRef.current);
+      timelineSaveTimeoutRef.current = null;
     }
 
     return () => {
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = null;
+      }
+      if (timelineSaveTimeoutRef.current) {
+        clearTimeout(timelineSaveTimeoutRef.current);
+        timelineSaveTimeoutRef.current = null;
       }
     };
   }, [id]);
@@ -161,6 +176,75 @@ function StoryRouteComponent() {
         return;
       }
 
+      if (timelineSaveTimeoutRef.current) {
+        clearTimeout(timelineSaveTimeoutRef.current);
+      }
+
+      setScriptSaveError(null);
+      const saveVersion = latestTimelineSaveVersionRef.current + 1;
+      latestTimelineSaveVersionRef.current = saveVersion;
+
+      timelineSaveTimeoutRef.current = setTimeout(() => {
+        void (async () => {
+          setScriptSaving(true);
+
+          try {
+            const response = await fetch(`/api/stories/${encodeURIComponent(id)}`, {
+              method: 'PUT',
+              headers: {
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({ script }),
+            });
+
+            const payload = (await response.json()) as { story?: StoryDetail; error?: string };
+            if (!response.ok || !payload.story) {
+              throw new Error(payload.error || `Failed to save story (${response.status})`);
+            }
+
+            if (saveVersion === latestTimelineSaveVersionRef.current) {
+              setStory(payload.story);
+              lastSavedScriptRef.current = JSON.stringify(payload.story.script);
+            }
+          } catch (error) {
+            if (saveVersion === latestTimelineSaveVersionRef.current) {
+              setScriptSaveError((error as Error).message || 'Failed to save story changes.');
+            }
+          } finally {
+            if (saveVersion === latestTimelineSaveVersionRef.current) {
+              setScriptSaving(false);
+            }
+          }
+        })();
+      }, 700);
+    },
+    [hasUser, id],
+  );
+
+  const handleStoryTimelineChange = useCallback(
+    (timeline: StoryTimeline) => {
+      if (!hasUser) {
+        return;
+      }
+
+      const serialized = JSON.stringify(timeline);
+      setStory((current) => {
+        if (!current) {
+          return current;
+        }
+
+        const currentSerialized = JSON.stringify(current.timeline);
+        if (currentSerialized === serialized) {
+          return current;
+        }
+
+        return { ...current, timeline };
+      });
+
+      if (serialized === lastSavedTimelineRef.current) {
+        return;
+      }
+
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
       }
@@ -179,21 +263,22 @@ function StoryRouteComponent() {
               headers: {
                 'content-type': 'application/json',
               },
-              body: JSON.stringify({ script }),
+              body: JSON.stringify({ timeline }),
             });
 
             const payload = (await response.json()) as { story?: StoryDetail; error?: string };
             if (!response.ok || !payload.story) {
-              throw new Error(payload.error || `Failed to save story (${response.status})`);
+              throw new Error(payload.error || `Failed to save timeline (${response.status})`);
             }
 
             if (saveVersion === latestSaveVersionRef.current) {
               setStory(payload.story);
+              lastSavedTimelineRef.current = JSON.stringify(payload.story.timeline);
               lastSavedScriptRef.current = JSON.stringify(payload.story.script);
             }
           } catch (error) {
             if (saveVersion === latestSaveVersionRef.current) {
-              setScriptSaveError((error as Error).message || 'Failed to save story changes.');
+              setScriptSaveError((error as Error).message || 'Failed to save timeline changes.');
             }
           } finally {
             if (saveVersion === latestSaveVersionRef.current) {
@@ -253,7 +338,7 @@ function StoryRouteComponent() {
     <SidebarProvider
       style={
         {
-          '--sidebar-width': 'calc(var(--spacing) * 80)',
+          '--sidebar-width': '24rem',
           '--header-height': 'calc(var(--spacing) * 12)',
         } as React.CSSProperties
       }
@@ -270,6 +355,7 @@ function StoryRouteComponent() {
         scriptSaving={scriptSaving}
         scriptSaveError={scriptSaveError}
         onStoryScriptChange={handleStoryScriptChange}
+        onStoryTimelineChange={handleStoryTimelineChange}
         onAddMediaToClips={(file) => {
           setPendingMediaClip({
             id: `${Date.now()}-${crypto.randomUUID()}`,
@@ -300,6 +386,7 @@ interface StoryWorkspaceProps {
   scriptSaving: boolean;
   scriptSaveError: string | null;
   onStoryScriptChange: (script: StoryScript) => void;
+  onStoryTimelineChange: (timeline: StoryTimeline) => void;
   onAddMediaToClips: (file: File) => void;
   onPendingMediaClipHandled: (id: string) => void;
 }
@@ -316,27 +403,34 @@ function StoryWorkspace({
   scriptSaving,
   scriptSaveError,
   onStoryScriptChange,
+  onStoryTimelineChange,
   onAddMediaToClips,
   onPendingMediaClipHandled,
 }: StoryWorkspaceProps) {
   return (
     <>
-      <AppSidebar variant="inset" onAddMediaToClips={onAddMediaToClips} user={user} storageMode={storageMode} />
-      <SidebarInset className='max-w-full overflow-x-hidden'>
-        <section className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl  bg-background/85 p-2 backdrop-blur md:p-5">
-          <SidebarTrigger className="absolute left-2 top-5" />
-
-          <div className="rounded-lg bg-card pl-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex gap-2 items-center">
-                <h2 className="text-base font-semibold">Story Notebook</h2>
-                <p className="text-xs text-muted-foreground">
+      <AppSidebar variant="inset" onAddMediaToClips={onAddMediaToClips} user={user} storageMode={storageMode} storyId={storyId} />
+      <SidebarInset className="max-w-full overflow-x-hidden">
+        <section className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl bg-background/85 p-3 backdrop-blur md:p-5">
+          <div className="rounded-lg border border-border bg-card p-3 shadow-sm md:p-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div className="flex min-w-0 items-start gap-3">
+                <SidebarTrigger className="mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold">Story Notebook</h2>
+                  <p className="mt-1 line-clamp-2 text-xs text-muted-foreground md:line-clamp-1">
                   Prompt: <span className="font-medium text-foreground">{story.prompt}</span>
-                </p>
-                <p className="text-xs text-muted-foreground">
+                  </p>
+                {/* <p className="text-xs text-muted-foreground">
                   Story ID: <span className="font-medium text-foreground">{storyId}</span>
-                </p>
-                <p className=" text-xs text-muted-foreground">
+                </p> */}
+
+                {preferencesError ? <p className="mt-2 text-xs text-destructive">{preferencesError}</p> : null}
+                {scriptSaveError ? <p className="mt-2 text-xs text-destructive">{scriptSaveError}</p> : null}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-10 text-xs text-muted-foreground lg:justify-end lg:pl-0">
+                <p>
                   Storage mode: <span className="font-medium text-foreground">{storageMode}</span>
                   {storageMode === 'cloud' && activeProvider ? (
                     <>
@@ -346,13 +440,10 @@ function StoryWorkspace({
                   ) : null}
                   {preferencesLoading ? ' | Syncing preferences...' : null}
                 </p>
-                <p className=" text-xs text-muted-foreground">
+                <p>
                   Script: <span className="font-medium text-foreground">{scriptSaving ? 'Saving...' : 'Saved'}</span>
                 </p>
-                {preferencesError ? <p className="mt-2 text-xs text-destructive">{preferencesError}</p> : null}
-                {scriptSaveError ? <p className="mt-2 text-xs text-destructive">{scriptSaveError}</p> : null}
               </div>
-
 
             </div>
 
@@ -361,10 +452,13 @@ function StoryWorkspace({
 
           <RecorderContainer
             key={storyId}
+            storyId={storyId}
             pendingMediaClip={pendingMediaClip}
             onPendingMediaClipHandled={onPendingMediaClipHandled}
             initialStoryScript={story.script}
+            initialStoryTimeline={story.timeline}
             onStoryScriptChange={onStoryScriptChange}
+            onStoryTimelineChange={onStoryTimelineChange}
           />
         </section>
       </SidebarInset>

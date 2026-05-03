@@ -133,7 +133,9 @@ function buildPrompt(prompt: string, targetLanguageCode: string): Array<{ role: 
         'You write concise multi-character audio stories. Return ONLY valid JSON with keys "characters" and "dialogues". ' +
         '"characters" must be 2-4 names. "dialogues" must be 10-16 items in story order. Each dialogue item must include ' +
         '"speaker", "text", and optional "languageCode". Start and end with Narrator. Keep each text under 240 characters. ' +
-        `By default, write dialogue text in ${targetLanguageLabel} and set "languageCode" to "${targetLanguageCode}". ` +
+        `The user prompt may be written in English or romanized text, but it is only the story idea. Translate and adapt the actual dialogue text into ${targetLanguageLabel}. ` +
+        `Every dialogue "text" value MUST be written in ${targetLanguageLabel}, and every dialogue "languageCode" MUST be "${targetLanguageCode}". ` +
+        `Do not write English dialogue unless ${targetLanguageCode} is an English language code. ` +
         `If you intentionally code-switch, only use these language codes: ${supportedLanguageList}. ` +
         'Do not include markdown fences or extra text.',
     },

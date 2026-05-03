@@ -13,13 +13,15 @@ import {
 } from '@waveform-playlist/browser';
 import { PlaylistToolbar } from './PlaylistToolbar';
 import type { ClipEffectId } from './utils';
-import { Loader2, Trash2, Wand2, Volume2 } from 'lucide-react';
+import type { VideoExportFormat } from './video-export';
+import { GripVertical, Loader2, Trash2, Wand2, Volume2 } from 'lucide-react';
 
 interface PlaylistWithDragProps {
   tracks: ClipTrack[];
   onTracksChange: (tracks: ClipTrack[]) => void;
   onRemoveTrack: (trackIndex: number) => void;
   onRemoveClip: (trackId: string, clipId: string) => void;
+  onReorderTrackClips: (trackId: string, sourceClipId: string, targetClipId: string) => void;
   onApplyClipEffect: (trackId: string, clipId: string, effectId: ClipEffectId) => Promise<void>;
   applyingClipEffect?: boolean;
   loading?: boolean;
@@ -32,11 +34,15 @@ interface PlaylistWithDragProps {
   onStartRecording: () => Promise<void>;
   onStopRecording: () => void;
   recording?: boolean;
+  onExportVideo: (format: VideoExportFormat) => Promise<void>;
+  exportingVideo?: boolean;
+  exportStatus?: string | null;
 }
 
 interface CustomTrackControlsProps {
   trackIndex: number;
   onRemoveClip: (trackId: string, clipId: string) => void;
+  onReorderTrackClips: (trackId: string, sourceClipId: string, targetClipId: string) => void;
   onApplyClipEffect: (trackId: string, clipId: string, effectId: ClipEffectId) => Promise<void>;
   applyingClipEffect?: boolean;
 }
@@ -53,12 +59,15 @@ const effectOptions: Array<{ id: ClipEffectId; label: string }> = [
 function CustomTrackControls({
   trackIndex,
   onRemoveClip,
+  onReorderTrackClips,
   onApplyClipEffect,
   applyingClipEffect,
 }: CustomTrackControlsProps) {
   const { tracks, trackStates } = usePlaylistData();
   const { setTrackMute, setTrackSolo, setTrackVolume } = usePlaylistControls();
   const [effectByClipId, setEffectByClipId] = React.useState<Record<string, ClipEffectId>>({});
+  const [draggingClipId, setDraggingClipId] = React.useState<string | null>(null);
+  const [dropTargetClipId, setDropTargetClipId] = React.useState<string | null>(null);
 
   const track = tracks[trackIndex];
   const trackState = trackStates[trackIndex];
@@ -66,6 +75,45 @@ function CustomTrackControls({
   if (!track || !trackState) {
     return null;
   }
+
+  const handleClipDragStart = (event: React.DragEvent<HTMLButtonElement>, clipId: string) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', clipId);
+    setDraggingClipId(clipId);
+    setDropTargetClipId(null);
+  };
+
+  const handleClipDragOver = (event: React.DragEvent<HTMLDivElement>, clipId: string) => {
+    if (!draggingClipId || draggingClipId === clipId) {
+      return;
+    }
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (dropTargetClipId !== clipId) {
+      setDropTargetClipId(clipId);
+    }
+  };
+
+  const handleClipDrop = (event: React.DragEvent<HTMLDivElement>, targetClipId: string) => {
+    event.preventDefault();
+    const sourceClipId = draggingClipId || event.dataTransfer.getData('text/plain');
+
+    if (!sourceClipId || sourceClipId === targetClipId) {
+      setDraggingClipId(null);
+      setDropTargetClipId(null);
+      return;
+    }
+
+    onReorderTrackClips(track.id, sourceClipId, targetClipId);
+    setDraggingClipId(null);
+    setDropTargetClipId(null);
+  };
+
+  const handleClipDragEnd = () => {
+    setDraggingClipId(null);
+    setDropTargetClipId(null);
+  };
 
   return (
     <div className="relative flex h-full flex-col gap-2 overflow-hidden rounded-md border border-border/80 bg-card/70 p-2">
@@ -110,8 +158,28 @@ function CustomTrackControls({
           track.clips.map((clip, index) => {
             const selectedEffect = effectByClipId[clip.id] ?? 'distortion';
             return (
-              <div key={clip.id} className="space-y-1 rounded border bg-background/70 p-1.5">
-                <p className="truncate text-[10px]">{clip.name || `Clip ${index + 1}`}</p>
+              <div
+                key={clip.id}
+                className={`space-y-1 rounded border bg-background/70 p-1.5 ${
+                  dropTargetClipId === clip.id ? 'border-primary ring-1 ring-primary/40' : ''
+                }`}
+                onDragOver={(event) => handleClipDragOver(event, clip.id)}
+                onDrop={(event) => handleClipDrop(event, clip.id)}
+              >
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    draggable
+                    className="inline-flex h-4 w-4 shrink-0 cursor-grab items-center justify-center rounded border border-dashed text-muted-foreground active:cursor-grabbing"
+                    aria-label={`Drag to reorder ${clip.name || `Clip ${index + 1}`}`}
+                    title="Drag to reorder"
+                    onDragStart={(event) => handleClipDragStart(event, clip.id)}
+                    onDragEnd={handleClipDragEnd}
+                  >
+                    <GripVertical className="h-3 w-3" />
+                  </button>
+                  <p className="truncate text-[10px]">{clip.name || `Clip ${index + 1}`}</p>
+                </div>
                 <div className="flex items-center gap-1">
                   <select
                     value={selectedEffect}
@@ -156,6 +224,7 @@ export const PlaylistWithDrag: React.FC<PlaylistWithDragProps> = ({
   onTracksChange,
   onRemoveTrack,
   onRemoveClip,
+  onReorderTrackClips,
   onApplyClipEffect,
   applyingClipEffect,
   loading,
@@ -168,6 +237,9 @@ export const PlaylistWithDrag: React.FC<PlaylistWithDragProps> = ({
   onStartRecording,
   onStopRecording,
   recording,
+  onExportVideo,
+  exportingVideo,
+  exportStatus,
 }) => {
   const { samplesPerPixel, sampleRate } = usePlaylistData();
   const { setSelectedTrackId } = usePlaylistControls();
@@ -211,11 +283,12 @@ export const PlaylistWithDrag: React.FC<PlaylistWithDragProps> = ({
       <CustomTrackControls
         trackIndex={trackIndex}
         onRemoveClip={onRemoveClip}
+        onReorderTrackClips={onReorderTrackClips}
         onApplyClipEffect={onApplyClipEffect}
         applyingClipEffect={applyingClipEffect}
       />
     ),
-    [applyingClipEffect, onApplyClipEffect, onRemoveClip],
+    [applyingClipEffect, onApplyClipEffect, onRemoveClip, onReorderTrackClips],
   );
 
   return (
@@ -237,6 +310,9 @@ export const PlaylistWithDrag: React.FC<PlaylistWithDragProps> = ({
         onStartRecording={onStartRecording}
         onStopRecording={onStopRecording}
         recording={recording}
+        onExportVideo={onExportVideo}
+        exportingVideo={exportingVideo}
+        exportStatus={exportStatus}
       />
 
       <Waveform

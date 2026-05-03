@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Plus, Trash2, Play, Loader2, ArrowDownToLine, UserPlus, ChevronsUpDown } from 'lucide-react';
-import { ReactTransliterate, type Language } from 'react-transliterate';
+import { ReactTransliterate, RenderComponentProps, type Language } from 'better-react-transliterate';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Button } from '../ui/button';
 import type { StoryDialogue } from '~/lib/story-script';
@@ -45,7 +45,14 @@ interface ScriptNotebookProps {
   onCharacterVoiceChange: (characterId: string, voice: string) => void;
   onAddCharacter: (input: { name: string; voice: string }) => string | null;
   onRemoveCharacter: (characterId: string) => void;
-  onGenerateDialogueAudio: (input: { text: string; voice: string; languageCode: string }) => Promise<string | null>;
+  onGenerateDialogueAudio: (input: {
+    text: string;
+    voice: string;
+    languageCode: string;
+    dialogueId: string;
+    characterId: string;
+    characterName: string;
+  }) => Promise<string | null>;
   onAppendGeneratedAudioToCharacterTrack: (input: { audioBase64: string; clipName: string; characterId: string }) => Promise<void>;
   onDialoguesChange?: (dialogues: StoryDialogue[]) => void;
 }
@@ -269,6 +276,9 @@ export function ScriptNotebook({
         text: cell.text.trim(),
         voice: speaker.voice,
         languageCode: cell.languageCode,
+        dialogueId: cell.id,
+        characterId: speaker.id,
+        characterName: speaker.name,
       });
 
       if (!audioBase64) {
@@ -336,6 +346,9 @@ export function ScriptNotebook({
     text: string;
     voice: string;
     languageCode: string;
+    dialogueId: string;
+    characterId: string;
+    characterName: string;
   }): Promise<string | null> => {
     let attempt = 0;
     while (true) {
@@ -404,6 +417,9 @@ export function ScriptNotebook({
           text: currentCell.text.trim(),
           voice: speaker.voice,
           languageCode: currentCell.languageCode,
+          dialogueId: currentCell.id,
+          characterId: speaker.id,
+          characterName: speaker.name,
         });
 
         if (!audioBase64) {
@@ -453,19 +469,18 @@ export function ScriptNotebook({
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden rounded-xl bg-card p-3 text-foreground">
-      <div className="rounded-lg border border-border/70 bg-background/70 p-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void generateAndAppendAllDialogues()}
-            disabled={bulkProcessing || activeCount > 0}
-            className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {bulkProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
-            {bulkProcessing ? 'Generating & Adding...' : 'Generate & Add All Dialogues'}
-          </button>
-          {bulkStatusMessage ? <span className="text-xs text-muted-foreground">{bulkStatusMessage}</span> : null}
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          onClick={() => void generateAndAppendAllDialogues()}
+          disabled={bulkProcessing || activeCount > 0}
+          variant='secondary'
+          className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {bulkProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
+          {bulkProcessing ? 'Generating & Adding...' : 'Add All Dialogues'}
+        </Button>
+        {bulkStatusMessage ? <span className="text-xs text-muted-foreground">{bulkStatusMessage}</span> : null}
       </div>
 
       <Collapsible
@@ -617,8 +632,8 @@ export function ScriptNotebook({
 
           return (
             <article key={cell.id} className="rounded-lg bg-background text-foreground">
-              <div className="mb-2 flex flex-wrap items-center gap-2 justify-between ">
-                <div className='flex flex-wrap items-center gap-2'>
+              <div className="flex gap-2 w-full">
+                <div className='flex  items-center gap-2 w-fit '>
                   <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">#{index + 1}</span>
                   <select
                     value={cell.speakerId}
@@ -655,77 +670,87 @@ export function ScriptNotebook({
                 </div>
 
 
+                <ReactTransliterate
+                  id="editor-input"
+                  key={`${cell.id}-${cell.languageCode}`}
+                  lang={transliterationLang ?? undefined}
+                  enabled={Boolean(transliterationLang)}
+                  containerStyles={{
+                    backgroundColor: 'var(--background)',
+                    borderBottom: '1px solid var(--border)',
+                    borderRadius: '10px',
+                    color: 'var(--foreground)',
+                    padding: '5px',
+                    width: '100%'
+                  }}
+                  activeItemStyles={{
+                    backgroundColor: 'var(--muted)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '6px',
+                    color: 'var(--foreground)',
+                    padding: '6px',
+                  }}
+                  value={cell.text}
+                  onChangeText={(value) =>
+                    updateCell(cell.id, (current) => ({
+                      ...current,
+                      text: value,
+                      status: current.audioBase64 ? 'ready' : 'idle',
+                      progress: current.audioBase64 ? 100 : 0,
+                    }))
+                  }
+                  renderComponent={(props: RenderComponentProps) => (
+                    <textarea
+                      rows={1}
+                      placeholder="Write dialogue text here..."
+                      className="w-full rounded-md bg-background p-2 text-sm text-foreground placeholder:text-muted-foreground"
+                      {...props}
 
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                    />
+                  )}
+                />
+                <div className="mb-2 flex items-center gap-2 justify-between  ">
 
-                  <button
-                    type="button"
-                    onClick={() => void generateCellAudio(cell.id)}
-                    disabled={!canGenerate}
-                    className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {cell.status === 'generating' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                    {cell.status === 'generating' ? 'Generating...' : 'Generate Audio'}
-                  </button>
 
-                  <button
-                    type="button"
-                    onClick={() => void appendCellAudioToTrack(cell, index)}
-                    disabled={!canAppend}
-                    className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {cell.status === 'adding' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
-                    {cell.status === 'adding' ? 'Adding...' : `Add to ${speaker?.name ?? 'Track'}`}
-                  </button>
 
-                  <span className="text-xs text-muted-foreground">{cell.progress}%</span>
-                  <button
-                    type="button"
-                    onClick={() => removeCell(cell.id)}
-                    className=" inline-flex h-8 w-8 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-muted"
-                    aria-label={`Remove dialogue ${index + 1}`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+
+                  <div className="mt-2 flex  items-center gap-2">
+
+                    <button
+                      type="button"
+                      onClick={() => void generateCellAudio(cell.id)}
+                      disabled={!canGenerate}
+                      className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {cell.status === 'generating' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                      {/* {cell.status === 'generating' ? 'Generating...' : 'Generate Audio'} */}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void appendCellAudioToTrack(cell, index)}
+                      disabled={!canAppend}
+                      className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {cell.status === 'adding' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
+                      {/* {cell.status === 'adding' ? 'Adding...' : `Add to ${speaker?.name ?? 'Track'}`} */}
+                    </button>
+
+                    <span className="text-xs text-muted-foreground">{cell.progress}%</span>
+                    <button
+                      type="button"
+                      onClick={() => removeCell(cell.id)}
+                      className=" inline-flex h-8 w-8 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-muted"
+                      aria-label={`Remove dialogue ${index + 1}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <ReactTransliterate
-                key={`${cell.id}-${cell.languageCode}`}
-                lang={transliterationLang ?? undefined}
-                enabled={Boolean(transliterationLang)}
-                containerStyles={{
-                  backgroundColor: 'var(--background)',
-                  border: '1px solid var(--border)',
-                  borderRadius: '10px',
-                  color: 'var(--foreground)',
-                  padding: '5px',
-                }}
-                activeItemStyles={{
-                  backgroundColor: 'var(--muted)',
-                  border: '1px solid var(--border)',
-                  borderRadius: '6px',
-                  color: 'var(--foreground)',
-                  padding: '6px',
-                }}
-                value={cell.text}
-                onChangeText={(value) =>
-                  updateCell(cell.id, (current) => ({
-                    ...current,
-                    text: value,
-                    status: current.audioBase64 ? 'ready' : 'idle',
-                    progress: current.audioBase64 ? 100 : 0,
-                  }))
-                }
-                renderComponent={(props) => (
-                  <textarea
-                    rows={1}
-                    {...props}
-                    placeholder="Write dialogue text here..."
-                    className="w-full rounded-md border border-input bg-background p-2 text-sm text-foreground placeholder:text-muted-foreground"
-                  />
-                )}
-              />
+
+
 
               {cell.errorMessage ? <p className="mt-2 text-xs text-destructive">{cell.errorMessage}</p> : null}
 

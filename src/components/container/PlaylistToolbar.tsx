@@ -7,8 +7,9 @@ import {
   AudioPosition,
   ExportWavButton,
 } from '@waveform-playlist/browser';
-import { Mic, MicOff, Music2, Pause, Play, Repeat, Scroll, SkipBack, Square, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, Film, Loader2, Mic, MicOff, Music2, Pause, Play, Repeat, Scroll, SkipBack, Square, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '../ui/button';
+import type { VideoExportFormat } from './video-export';
 
 const Controls = styled.div`
   display: flex;
@@ -75,6 +76,9 @@ interface PlaylistToolbarProps {
   onStartRecording: () => Promise<void>;
   onStopRecording: () => void;
   recording?: boolean;
+  onExportVideo: (format: VideoExportFormat) => Promise<void>;
+  exportingVideo?: boolean;
+  exportStatus?: string | null;
 }
 
 export const PlaylistToolbar: React.FC<PlaylistToolbarProps> = ({
@@ -88,10 +92,14 @@ export const PlaylistToolbar: React.FC<PlaylistToolbarProps> = ({
   onStartRecording,
   onStopRecording,
   recording,
+  onExportVideo,
+  exportingVideo,
+  exportStatus,
 }) => {
   const { play, pause, stop, seekTo, zoomIn, zoomOut, setAutomaticScroll, setLoopEnabled } = usePlaylistControls();
   const { isPlaying } = usePlaybackAnimation();
   const { isAutomaticScroll, isLoopEnabled } = usePlaylistState();
+  const [videoFormat, setVideoFormat] = React.useState<VideoExportFormat>('mp4');
   const hasCharacterTargets = characterTargets.length > 0;
 
   return (
@@ -142,6 +150,22 @@ export const PlaylistToolbar: React.FC<PlaylistToolbarProps> = ({
         )}
         <AudioPosition />
         <ExportWavButton />
+        <select
+          value={videoFormat}
+          onChange={(event) => setVideoFormat(event.target.value as VideoExportFormat)}
+          aria-label="Video export format"
+          disabled={exportingVideo}
+        >
+          <option value="mp4">MP4 video</option>
+          <option value="webm">WebM video</option>
+        </select>
+        <Button onClick={() => void onExportVideo(videoFormat)} title="Export Captioned Video" disabled={exportingVideo}>
+          {exportingVideo ? <Loader2 size={15} className="animate-spin" /> : <Film size={15} />}
+          <Download size={13} />
+        </Button>
+        {exportStatus ? (
+          <span style={{ fontSize: '0.78rem', color: 'var(--color-muted-foreground)' }}>{exportStatus}</span>
+        ) : null}
       </ControlGroup>
 
       <ControlGroup style={{

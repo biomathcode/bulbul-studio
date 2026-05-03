@@ -11,6 +11,41 @@ const DEFAULT_NARRATOR_VOICE =
 
 const FALLBACK_CHARACTER_VOICES = VOICES_DATALIST.map((voice) => voice.name).filter((name) => name !== DEFAULT_NARRATOR_VOICE);
 
+const FALLBACK_DIALOGUE_TEXT: Record<string, (topic: string) => string[]> = {
+  'bn-IN': (topic) => [
+    `আজকের গল্প শুরু হচ্ছে ${topic} নিয়ে।`,
+    'আমার মনে হচ্ছে বাতাসে কিছু অদ্ভুত রহস্য আছে। তুমি প্রস্তুত তো?',
+    'আমি সবসময় প্রস্তুত। আমরা একসঙ্গে থাকলে যেকোনো বিপদ সামলাতে পারব।',
+    'সামনের পথ ধীরে ধীরে উজ্জ্বল হয়ে উঠল, আর রহস্য খুলতে শুরু করল।',
+    'ওদিকে দেখো, একটা সূত্র! এটা আমাদের সবকিছু বদলে দিতে পারে।',
+    'দৃঢ় মন নিয়ে তারা গল্পের পরের অধ্যায়ে পা বাড়াল।',
+  ],
+  'hi-IN': (topic) => [
+    `आज की कहानी ${topic} से शुरू होती है।`,
+    'मुझे हवा में कुछ अजीब सा रहस्य महसूस हो रहा है। क्या तुम तैयार हो?',
+    'मैं हमेशा तैयार हूं। अगर हम साथ रहें, तो हर मुश्किल संभाल सकते हैं।',
+    'आगे का रास्ता चमकने लगा, और रहस्य धीरे-धीरे खुलने लगा।',
+    'उधर देखो, एक सुराग! यह सब कुछ बदल सकता है।',
+    'मजबूत दिलों के साथ वे कहानी के अगले अध्याय में आगे बढ़े।',
+  ],
+  'ta-IN': (topic) => [
+    `இன்றைய கதை ${topic} பற்றி தொடங்குகிறது.`,
+    'காற்றில் ஏதோ விசித்திரமான மர்மம் இருப்பது போல எனக்கு தோன்றுகிறது. நீ தயாரா?',
+    'நான் எப்போதும் தயாராக இருக்கிறேன். நாம் ஒன்றாக இருந்தால் எதையும் சமாளிக்க முடியும்.',
+    'முன்னே இருக்கும் பாதை மெதுவாக பிரகாசித்தது, மர்மம் திறக்கத் தொடங்கியது.',
+    'அங்கே பாரு, ஒரு குறிப்பு! இது எல்லாவற்றையும் மாற்றலாம்.',
+    'உறுதியான மனதுடன் அவர்கள் கதையின் அடுத்த அத்தியாயத்துக்கு சென்றார்கள்.',
+  ],
+  'te-IN': (topic) => [
+    `ఈరోజు కథ ${topic}తో మొదలవుతోంది.`,
+    'గాలిలో ఏదో విచిత్రమైన రహస్యం ఉన్నట్టుంది. నువ్వు సిద్ధమా?',
+    'నేను ఎప్పుడూ సిద్ధమే. మనం కలిసి ఉంటే ఏదైనా ఎదుర్కోగలం.',
+    'ముందున్న దారి నెమ్మదిగా వెలిగింది, రహస్యం తెరుచుకోవడం మొదలైంది.',
+    'అక్కడ చూడు, ఒక సంకేతం! ఇది అన్నింటినీ మార్చవచ్చు.',
+    'ధైర్యమైన మనసులతో వారు కథలోని తదుపరి అధ్యాయంలోకి అడుగుపెట్టారు.',
+  ],
+};
+
 export const storyCharacterSchema = z.object({
   id: z.string().trim().min(1).max(80),
   name: z.string().trim().min(1).max(80),
@@ -70,6 +105,14 @@ export function createFallbackStoryScript(
   const characterB = fallbackCharacterName(1);
   const characterAId = buildCharacterId(characterA, 0);
   const characterBId = buildCharacterId(characterB, 1);
+  const fallbackText = FALLBACK_DIALOGUE_TEXT[fallbackLanguageCode]?.(topic) ?? [
+    `Tonight's tale begins with ${topic}.`,
+    'I can feel something unusual in the air. Are you ready for this?',
+    'Always ready. If we stay together, we can handle whatever appears next.',
+    'The road ahead grows brighter, and the mystery starts to unfold.',
+    'Look there, a clue! This might change everything for us.',
+    'And with steady hearts, they step into the next chapter of the story.',
+  ];
 
   return {
     narrator: {
@@ -94,37 +137,37 @@ export function createFallbackStoryScript(
         id: 'dialogue-1',
         speakerId: STORY_NARRATOR_ID,
         languageCode: fallbackLanguageCode,
-        text: `Tonight's tale begins with ${topic}.`,
+        text: fallbackText[0],
       },
       {
         id: 'dialogue-2',
         speakerId: characterAId,
         languageCode: fallbackLanguageCode,
-        text: `I can feel something unusual in the air. Are you ready for this?`,
+        text: fallbackText[1],
       },
       {
         id: 'dialogue-3',
         speakerId: characterBId,
         languageCode: fallbackLanguageCode,
-        text: `Always ready. If we stay together, we can handle whatever appears next.`,
+        text: fallbackText[2],
       },
       {
         id: 'dialogue-4',
         speakerId: STORY_NARRATOR_ID,
         languageCode: fallbackLanguageCode,
-        text: `The road ahead grows brighter, and the mystery starts to unfold.`,
+        text: fallbackText[3],
       },
       {
         id: 'dialogue-5',
         speakerId: characterAId,
         languageCode: fallbackLanguageCode,
-        text: `Look there, a clue! This might change everything for us.`,
+        text: fallbackText[4],
       },
       {
         id: 'dialogue-6',
         speakerId: STORY_NARRATOR_ID,
         languageCode: fallbackLanguageCode,
-        text: `And with steady hearts, they step into the next chapter of the story.`,
+        text: fallbackText[5],
       },
     ],
   };

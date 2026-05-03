@@ -9,11 +9,14 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as StoriesRouteImport } from './routes/stories'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as CustomScriptDotjsRouteImport } from './routes/customScript[.]js'
+import { Route as AudioRouteImport } from './routes/audio'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as StoriesIndexRouteImport } from './routes/stories.index'
 import { Route as StoriesIdRouteImport } from './routes/stories.$id'
 import { Route as ApiUsersRouteImport } from './routes/api/users'
 import { Route as ApiStoriesRouteImport } from './routes/api/stories'
@@ -27,6 +30,11 @@ import { Route as ApiAudioUploadRecordingRouteImport } from './routes/api/audio/
 import { Route as ApiAudioGenerateRouteImport } from './routes/api/audio/generate'
 import { Route as ApiStorageIntegrationsProviderRouteImport } from './routes/api/storage/integrations.$provider'
 
+const StoriesRoute = StoriesRouteImport.update({
+  id: '/stories',
+  path: '/stories',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
@@ -47,15 +55,25 @@ const CustomScriptDotjsRoute = CustomScriptDotjsRouteImport.update({
   path: '/customScript.js',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AudioRoute = AudioRouteImport.update({
+  id: '/audio',
+  path: '/audio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StoriesIndexRoute = StoriesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => StoriesRoute,
+} as any)
 const StoriesIdRoute = StoriesIdRouteImport.update({
-  id: '/stories/$id',
-  path: '/stories/$id',
-  getParentRoute: () => rootRouteImport,
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => StoriesRoute,
 } as any)
 const ApiUsersRoute = ApiUsersRouteImport.update({
   id: '/api/users',
@@ -116,13 +134,16 @@ const ApiStorageIntegrationsProviderRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/audio': typeof AudioRoute
   '/customScript.js': typeof CustomScriptDotjsRoute
   '/integrations': typeof IntegrationsRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/stories': typeof StoriesRouteWithChildren
   '/api/stories': typeof ApiStoriesRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
   '/stories/$id': typeof StoriesIdRoute
+  '/stories/': typeof StoriesIndexRoute
   '/api/audio/generate': typeof ApiAudioGenerateRoute
   '/api/audio/upload-recording': typeof ApiAudioUploadRecordingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -135,6 +156,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/audio': typeof AudioRoute
   '/customScript.js': typeof CustomScriptDotjsRoute
   '/integrations': typeof IntegrationsRoute
   '/login': typeof LoginRoute
@@ -142,6 +164,7 @@ export interface FileRoutesByTo {
   '/api/stories': typeof ApiStoriesRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
   '/stories/$id': typeof StoriesIdRoute
+  '/stories': typeof StoriesIndexRoute
   '/api/audio/generate': typeof ApiAudioGenerateRoute
   '/api/audio/upload-recording': typeof ApiAudioUploadRecordingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -155,13 +178,16 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/audio': typeof AudioRoute
   '/customScript.js': typeof CustomScriptDotjsRoute
   '/integrations': typeof IntegrationsRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/stories': typeof StoriesRouteWithChildren
   '/api/stories': typeof ApiStoriesRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
   '/stories/$id': typeof StoriesIdRoute
+  '/stories/': typeof StoriesIndexRoute
   '/api/audio/generate': typeof ApiAudioGenerateRoute
   '/api/audio/upload-recording': typeof ApiAudioUploadRecordingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -176,13 +202,16 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/audio'
     | '/customScript.js'
     | '/integrations'
     | '/login'
     | '/signup'
+    | '/stories'
     | '/api/stories'
     | '/api/users'
     | '/stories/$id'
+    | '/stories/'
     | '/api/audio/generate'
     | '/api/audio/upload-recording'
     | '/api/auth/$'
@@ -195,6 +224,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/audio'
     | '/customScript.js'
     | '/integrations'
     | '/login'
@@ -202,6 +232,7 @@ export interface FileRouteTypes {
     | '/api/stories'
     | '/api/users'
     | '/stories/$id'
+    | '/stories'
     | '/api/audio/generate'
     | '/api/audio/upload-recording'
     | '/api/auth/$'
@@ -214,13 +245,16 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/audio'
     | '/customScript.js'
     | '/integrations'
     | '/login'
     | '/signup'
+    | '/stories'
     | '/api/stories'
     | '/api/users'
     | '/stories/$id'
+    | '/stories/'
     | '/api/audio/generate'
     | '/api/audio/upload-recording'
     | '/api/auth/$'
@@ -234,13 +268,14 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AudioRoute: typeof AudioRoute
   CustomScriptDotjsRoute: typeof CustomScriptDotjsRoute
   IntegrationsRoute: typeof IntegrationsRoute
   LoginRoute: typeof LoginRoute
   SignupRoute: typeof SignupRoute
+  StoriesRoute: typeof StoriesRouteWithChildren
   ApiStoriesRoute: typeof ApiStoriesRouteWithChildren
   ApiUsersRoute: typeof ApiUsersRouteWithChildren
-  StoriesIdRoute: typeof StoriesIdRoute
   ApiAudioGenerateRoute: typeof ApiAudioGenerateRoute
   ApiAudioUploadRecordingRoute: typeof ApiAudioUploadRecordingRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -251,6 +286,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/stories': {
+      id: '/stories'
+      path: '/stories'
+      fullPath: '/stories'
+      preLoaderRoute: typeof StoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/signup': {
       id: '/signup'
       path: '/signup'
@@ -279,6 +321,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CustomScriptDotjsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/audio': {
+      id: '/audio'
+      path: '/audio'
+      fullPath: '/audio'
+      preLoaderRoute: typeof AudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -286,12 +335,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/stories/': {
+      id: '/stories/'
+      path: '/'
+      fullPath: '/stories/'
+      preLoaderRoute: typeof StoriesIndexRouteImport
+      parentRoute: typeof StoriesRoute
+    }
     '/stories/$id': {
       id: '/stories/$id'
-      path: '/stories/$id'
+      path: '/$id'
       fullPath: '/stories/$id'
       preLoaderRoute: typeof StoriesIdRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof StoriesRoute
     }
     '/api/users': {
       id: '/api/users'
@@ -373,6 +429,19 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface StoriesRouteChildren {
+  StoriesIdRoute: typeof StoriesIdRoute
+  StoriesIndexRoute: typeof StoriesIndexRoute
+}
+
+const StoriesRouteChildren: StoriesRouteChildren = {
+  StoriesIdRoute: StoriesIdRoute,
+  StoriesIndexRoute: StoriesIndexRoute,
+}
+
+const StoriesRouteWithChildren =
+  StoriesRoute._addFileChildren(StoriesRouteChildren)
+
 interface ApiStoriesRouteChildren {
   ApiStoriesIdRoute: typeof ApiStoriesIdRoute
 }
@@ -413,13 +482,14 @@ const ApiStorageIntegrationsRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AudioRoute: AudioRoute,
   CustomScriptDotjsRoute: CustomScriptDotjsRoute,
   IntegrationsRoute: IntegrationsRoute,
   LoginRoute: LoginRoute,
   SignupRoute: SignupRoute,
+  StoriesRoute: StoriesRouteWithChildren,
   ApiStoriesRoute: ApiStoriesRouteWithChildren,
   ApiUsersRoute: ApiUsersRouteWithChildren,
-  StoriesIdRoute: StoriesIdRoute,
   ApiAudioGenerateRoute: ApiAudioGenerateRoute,
   ApiAudioUploadRecordingRoute: ApiAudioUploadRecordingRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
