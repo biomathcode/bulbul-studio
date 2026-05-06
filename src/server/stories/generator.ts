@@ -40,10 +40,24 @@ const generatedStorySchema = z.object({
     .max(40),
 });
 
+export interface StoryGenerationCharacterInput {
+  name: string;
+  voice?: string;
+  personality?: string;
+  languageCode?: string;
+}
+
+export interface StoryGenerationInput {
+  prompt: string;
+  languageCode?: string;
+  characters?: StoryGenerationCharacterInput[];
+}
+
 let cachedClient: SarvamAIClient | null = null;
 const supportedLanguageCodes = new Set<string>(LANGUAGE_SUPPORT.map((language) => language.code));
 const languageLabelByCode = new Map<string, string>(LANGUAGE_SUPPORT.map((language) => [language.code, language.label]));
 const supportedLanguageList = LANGUAGE_SUPPORT.map((language) => `${language.label} (${language.code})`).join(', ');
+const supportedVoices = new Set<string>(VOICES_DATALIST.map((voice) => voice.name));
 
 function getSarvamClient(): SarvamAIClient {
   if (cachedClient) {
@@ -123,8 +137,47 @@ function selectCharacterVoice(index: number, narratorVoice: string): string {
   return voices[index % voices.length] ?? narratorVoice;
 }
 
-function buildPrompt(prompt: string, targetLanguageCode: string): Array<{ role: 'system' | 'user'; content: string }> {
+function normalizeGenerationCharacters(
+  characters: StoryGenerationCharacterInput[] | undefined,
+  fallbackLanguageCode: string,
+): StoryGenerationCharacterInput[] {
+  const seenNames = new Set<string>();
+  const nextCharacters: StoryGenerationCharacterInput[] = [];
+
+  characters?.forEach((character) => {
+    const name = normalizeWhitespace(character.name).slice(0, 80);
+    if (!name || seenNames.has(name.toLowerCase())) {
+      return;
+    }
+
+    seenNames.add(name.toLowerCase());
+    nextCharacters.push({
+      name,
+      voice: supportedVoices.has(normalizeWhitespace(character.voice ?? '')) ? normalizeWhitespace(character.voice ?? '') : undefined,
+      personality: normalizeWhitespace(character.personality ?? '').slice(0, 240) || undefined,
+      languageCode: normalizeLanguageCode(character.languageCode ?? '', fallbackLanguageCode),
+    });
+  });
+
+  return nextCharacters.slice(0, 6);
+}
+
+function buildPrompt(
+  prompt: string,
+  targetLanguageCode: string,
+  characters: StoryGenerationCharacterInput[],
+): Array<{ role: 'system' | 'user'; content: string }> {
   const targetLanguageLabel = languageLabelByCode.get(targetLanguageCode) ?? targetLanguageCode;
+  const characterDirection = characters.length
+    ? '\nUse this exact cast. Do not invent extra named characters unless the story needs a brief unnamed crowd voice:\n' +
+      characters
+        .map((character, index) => {
+          const languageLabel = languageLabelByCode.get(character.languageCode ?? targetLanguageCode) ?? character.languageCode ?? targetLanguageCode;
+          const personality = character.personality ? ` Personality: ${character.personality}` : '';
+          return `${index + 1}. ${character.name}. Primary dialogue language: ${languageLabel} (${character.languageCode ?? targetLanguageCode}).${personality}`;
+        })
+        .join('\n')
+    : '';
 
   return [
     {
@@ -134,19 +187,26 @@ function buildPrompt(prompt: string, targetLanguageCode: string): Array<{ role: 
         '"characters" must be 2-4 names. "dialogues" must be 10-16 items in story order. Each dialogue item must include ' +
         '"speaker", "text", and optional "languageCode". Start and end with Narrator. Keep each text under 240 characters. ' +
         `The user prompt may be written in English or romanized text, but it is only the story idea. Translate and adapt the actual dialogue text into ${targetLanguageLabel}. ` +
-        `Every dialogue "text" value MUST be written in ${targetLanguageLabel}, and every dialogue "languageCode" MUST be "${targetLanguageCode}". ` +
+        `Narration and any character without an explicit language MUST be written in ${targetLanguageLabel} with languageCode "${targetLanguageCode}". ` +
         `Do not write English dialogue unless ${targetLanguageCode} is an English language code. ` +
         `If you intentionally code-switch, only use these language codes: ${supportedLanguageList}. ` +
+        'When a character has a specified personality, make their dialogue and decisions reflect it. ' +
+        'When a character has a specified dialogue language, use that language for their own spoken lines while keeping narration in the main story language. ' +
         'Do not include markdown fences or extra text.',
     },
     {
       role: 'user',
-      content: `Create a story script in ${targetLanguageLabel} (${targetLanguageCode}) for this prompt: ${prompt}`,
+      content: `Create a story script in ${targetLanguageLabel} (${targetLanguageCode}) for this situation: ${prompt}${characterDirection}`,
     },
   ];
 }
 
-function toStoryScriptFromModel(prompt: string, content: string, targetLanguageCode: string): StoryScript {
+function toStoryScriptFromModel(
+  prompt: string,
+  content: string,
+  targetLanguageCode: string,
+  requestedCharacters: StoryGenerationCharacterInput[],
+): StoryScript {
   const parsedJson = extractJsonFromText(content);
   const parsed = generatedStorySchema.safeParse(parsedJson);
 
@@ -156,7 +216,14 @@ function toStoryScriptFromModel(prompt: string, content: string, targetLanguageC
 
   const narratorVoice = selectNarratorVoice();
   const usedNames = new Set<string>();
-  const characters: StoryCharacter[] = parsed.data.characters.map((rawCharacter, index) => {
+  const requestedCharacterByName = new Map(
+    requestedCharacters.map((character) => [normalizeWhitespace(character.name).toLowerCase(), character]),
+  );
+  const modelCharacters = requestedCharacters.length ? requestedCharacters : parsed.data.characters.map((character) => ({
+    name: toCharacterName(character, 0),
+  }));
+
+  const characters: StoryCharacter[] = modelCharacters.map((rawCharacter, index) => {
     const baseName = toCharacterName(rawCharacter, index);
     let name = baseName;
     let suffix = 2;
@@ -165,11 +232,12 @@ function toStoryScriptFromModel(prompt: string, content: string, targetLanguageC
       suffix += 1;
     }
     usedNames.add(name.toLowerCase());
+    const requestedCharacter = requestedCharacterByName.get(baseName.toLowerCase());
 
     return {
       id: toCharacterId(name, index),
       name,
-      voice: selectCharacterVoice(index, narratorVoice),
+      voice: requestedCharacter?.voice || selectCharacterVoice(index, narratorVoice),
     };
   });
 
@@ -188,11 +256,15 @@ function toStoryScriptFromModel(prompt: string, content: string, targetLanguageC
     const fallbackCharacterId = characters[index % characters.length]?.id ?? STORY_NARRATOR_ID;
     const mappedCharacterId = characterByName.get(speakerName);
     const speakerId = isNarrator ? STORY_NARRATOR_ID : mappedCharacterId ?? fallbackCharacterId;
+    const speakerCharacter = characters.find((character) => character.id === speakerId);
+    const requestedCharacter = speakerCharacter
+      ? requestedCharacterByName.get(speakerCharacter.name.toLowerCase())
+      : undefined;
 
     return {
       id: `dialogue-${index + 1}-${randomUUID().slice(0, 6)}`,
       speakerId,
-      languageCode: normalizeLanguageCode(dialogue.languageCode ?? '', targetLanguageCode),
+      languageCode: normalizeLanguageCode(dialogue.languageCode ?? '', requestedCharacter?.languageCode ?? targetLanguageCode),
       text: normalizeWhitespace(dialogue.text),
     };
   });
@@ -211,17 +283,55 @@ function toStoryScriptFromModel(prompt: string, content: string, targetLanguageC
   );
 }
 
-export async function generateInitialStoryScript(
+function createDirectedFallbackStoryScript(
   prompt: string,
-  languageCode = STORY_DEFAULT_LANGUAGE_CODE,
-): Promise<StoryScript> {
-  const normalizedPrompt = normalizeWhitespace(prompt);
-  const targetLanguageCode = normalizeLanguageCode(languageCode);
+  targetLanguageCode: string,
+  requestedCharacters: StoryGenerationCharacterInput[],
+): StoryScript {
+  if (!requestedCharacters.length) {
+    return createFallbackStoryScript(prompt, targetLanguageCode);
+  }
+
+  const baseScript = createFallbackStoryScript(prompt, targetLanguageCode);
+  const characters = requestedCharacters.map((character, index) => ({
+    id: toCharacterId(character.name, index),
+    name: character.name,
+    voice: character.voice || selectCharacterVoice(index, baseScript.narrator.voice),
+  }));
+
+  return normalizeStoryScript(
+    {
+      ...baseScript,
+      characters,
+      dialogues: baseScript.dialogues.map((dialogue, index) => {
+        if (dialogue.speakerId === STORY_NARRATOR_ID) {
+          return dialogue;
+        }
+
+        const character = characters[index % characters.length];
+        const requestedCharacter = requestedCharacters.find((item) => item.name === character?.name);
+        return {
+          ...dialogue,
+          speakerId: character?.id ?? STORY_NARRATOR_ID,
+          languageCode: requestedCharacter?.languageCode ?? targetLanguageCode,
+        };
+      }),
+    },
+    prompt,
+  );
+}
+
+export async function generateInitialStoryScript(input: string | StoryGenerationInput): Promise<StoryScript> {
+  const normalizedInput: StoryGenerationInput = typeof input === 'string' ? { prompt: input } : input;
+  const normalizedPrompt = normalizeWhitespace(normalizedInput.prompt);
+  const targetLanguageCode = normalizeLanguageCode(normalizedInput.languageCode ?? STORY_DEFAULT_LANGUAGE_CODE);
+  const requestedCharacters = normalizeGenerationCharacters(normalizedInput.characters, targetLanguageCode);
 
   try {
     const client = getSarvamClient();
     const response = await client.chat.completions({
-      messages: buildPrompt(normalizedPrompt, targetLanguageCode),
+      messages: buildPrompt(normalizedPrompt, targetLanguageCode, requestedCharacters),
+      model: 'sarvam-30b',
       temperature: 0.5,
       top_p: 1,
       max_tokens: 1000,
@@ -232,9 +342,9 @@ export async function generateInitialStoryScript(
       throw new Error('Missing completion content.');
     }
 
-    return toStoryScriptFromModel(normalizedPrompt, content, targetLanguageCode);
+    return toStoryScriptFromModel(normalizedPrompt, content, targetLanguageCode, requestedCharacters);
   } catch (error) {
     console.error('Failed to generate story script with Sarvam:', error);
-    return createFallbackStoryScript(normalizedPrompt, targetLanguageCode);
+    return createDirectedFallbackStoryScript(normalizedPrompt, targetLanguageCode, requestedCharacters);
   }
 }

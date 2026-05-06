@@ -11,6 +11,17 @@ const supportedLanguageCodes = new Set<string>(LANGUAGE_SUPPORT.map((language) =
 const createStorySchema = z.object({
   prompt: z.string().trim().min(1).max(500),
   languageCode: z.string().trim().min(2).max(20).optional(),
+  characters: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(80),
+        voice: z.string().trim().min(1).max(80).optional(),
+        personality: z.string().trim().max(240).optional(),
+        languageCode: z.string().trim().min(2).max(20).optional(),
+      }),
+    )
+    .max(6)
+    .optional(),
 });
 
 export const Route = createFileRoute('/api/stories')({
@@ -40,7 +51,18 @@ export const Route = createFileRoute('/api/stories')({
           return Response.json({ error: `Unsupported language code: ${languageCode}` }, { status: 400 });
         }
 
-        const story = await createStoryForUser(session.user.id, parsed.data.prompt, languageCode);
+        const unsupportedCharacterLanguage = parsed.data.characters?.find(
+          (character) => character.languageCode && !supportedLanguageCodes.has(character.languageCode),
+        );
+        if (unsupportedCharacterLanguage?.languageCode) {
+          return Response.json({ error: `Unsupported character language code: ${unsupportedCharacterLanguage.languageCode}` }, { status: 400 });
+        }
+
+        const story = await createStoryForUser(session.user.id, {
+          prompt: parsed.data.prompt,
+          languageCode,
+          characters: parsed.data.characters,
+        });
         return Response.json({ story }, { status: 201 });
       },
     },

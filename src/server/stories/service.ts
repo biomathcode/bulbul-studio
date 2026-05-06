@@ -6,7 +6,10 @@ import { stories } from '~/db/schema';
 import { STORY_DEFAULT_LANGUAGE_CODE, normalizeStoryScript, type StoryScript } from '~/lib/story-script';
 import { normalizeStoryTimeline, type StoryTimeline } from '~/lib/story-timeline';
 import { db } from '~/server/db';
-import { generateInitialStoryScript } from '~/server/stories/generator';
+import {
+  generateInitialStoryScript,
+  type StoryGenerationCharacterInput,
+} from '~/server/stories/generator';
 
 export interface StorySummary {
   id: string;
@@ -18,6 +21,12 @@ export interface StorySummary {
 export interface StoryDetail extends StorySummary {
   script: StoryScript;
   timeline: StoryTimeline;
+}
+
+export interface CreateStoryInput {
+  prompt: string;
+  languageCode?: string;
+  characters?: StoryGenerationCharacterInput[];
 }
 
 function buildStoryId(prompt: string): string {
@@ -50,18 +59,26 @@ function toStoryDetail(row: typeof stories.$inferSelect): StoryDetail {
 
 export async function createStoryForUser(
   userId: string,
-  prompt: string,
+  input: string | CreateStoryInput,
   languageCode = STORY_DEFAULT_LANGUAGE_CODE,
 ): Promise<StoryDetail> {
+  const createInput: CreateStoryInput =
+    typeof input === 'string'
+      ? { prompt: input, languageCode }
+      : {
+          prompt: input.prompt,
+          languageCode: input.languageCode ?? languageCode,
+          characters: input.characters,
+        };
   const now = new Date();
-  const script = await generateInitialStoryScript(prompt, languageCode);
+  const script = await generateInitialStoryScript(createInput);
 
   const [created] = await db
     .insert(stories)
     .values({
-      id: buildStoryId(prompt),
+      id: buildStoryId(createInput.prompt),
       userId,
-      prompt,
+      prompt: createInput.prompt,
       scriptJson: script,
       createdAt: now,
       updatedAt: now,

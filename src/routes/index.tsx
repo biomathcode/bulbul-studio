@@ -109,6 +109,10 @@ const productHighlights = [
 
 type SupportedLanguageCode = (typeof LANGUAGE_SUPPORT)[number]['code'];
 
+interface UserStory {
+  id: string;
+}
+
 const TRANSLITERATION_LANGS: Record<string, Language> = {
   hi: 'hi',
   bn: 'bn',
@@ -239,6 +243,7 @@ function Home() {
 
           <nav className="hidden items-center gap-5 text-sm text-muted-foreground md:flex">
             <a href="#create" className="transition-colors hover:text-foreground">Create</a>
+            <Link to="/story-builder" className="transition-colors hover:text-foreground">Script builder</Link>
             <Link to="/stories" className="transition-colors hover:text-foreground">Stories</Link>
             <a href="#families" className="transition-colors hover:text-foreground">Families</a>
             <a href="#workflow" className="transition-colors hover:text-foreground">Workflow</a>
@@ -257,7 +262,7 @@ function Home() {
                   </Link>
                 </Button>
                 <Button asChild size="sm">
-                  <a href="#create">New story</a>
+                  <Link to="/story-builder">Script builder</Link>
                 </Button>
               </>
             ) : (
@@ -278,7 +283,7 @@ function Home() {
         <div className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-8 md:grid-cols-[minmax(0,1.05fr)_minmax(320px,0.95fr)] md:px-6 md:py-12">
           <div className="flex flex-col justify-center gap-5">
             <div className="inline-flex w-fit items-center gap-2 rounded-md border border-border bg-background px-3 py-1 text-xs font-medium text-foreground">
-              <ShieldCheck className="size-3.5 text-teal-600" />
+              <ShieldCheck className="size-3.5 text-primary" />
               Built for parents, educators, and creators making stories for ages 5-12
             </div>
             <div className="space-y-3">
@@ -293,7 +298,7 @@ function Home() {
             <div className="grid gap-2 sm:grid-cols-2">
               {productHighlights.map((highlight) => (
                 <div key={highlight} className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm">
-                  <WandSparkles className="size-4 text-amber-600" />
+                  <WandSparkles className="size-4 text-primary" />
                   <span>{highlight}</span>
                 </div>
               ))}
@@ -367,6 +372,13 @@ function Home() {
                   <p className="text-xs text-muted-foreground">
                     Transliteration is available for supported Indian languages when you type in English letters.
                   </p>
+                  <p className="text-xs text-muted-foreground">
+                    Need stronger character control? Use the{' '}
+                    <Link to="/story-builder" className="font-medium text-primary underline-offset-4 hover:underline">
+                      screenplay builder
+                    </Link>
+                    .
+                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -403,7 +415,7 @@ function Home() {
       <section className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-8 md:grid-cols-[0.85fr_1.15fr] md:px-6 md:py-12">
         <div className="space-y-4">
           <div>
-            <p className="text-sm font-medium text-teal-700 dark:text-teal-300">A calmer production desk</p>
+            <p className="text-sm font-medium text-primary">A calmer production desk</p>
             <h2 className="mt-2 text-3xl font-semibold leading-tight">Designed like storytelling software, not a toy.</h2>
           </div>
           <p className="text-sm leading-6 text-muted-foreground">
@@ -411,13 +423,13 @@ function Home() {
           </p>
           <div className="grid gap-2">
             <div className="flex items-start gap-3 rounded-md border border-border p-3">
-              <Languages className="mt-0.5 size-4 text-rose-600" />
+              <Languages className="mt-0.5 size-4 text-primary" />
               <p className="text-sm text-muted-foreground">
                 <span className="font-medium text-foreground">Regional-language friendly.</span> Start in English, Hindi, Bengali, Tamil, Telugu, and more.
               </p>
             </div>
             <div className="flex items-start gap-3 rounded-md border border-border p-3">
-              <ShieldCheck className="mt-0.5 size-4 text-teal-600" />
+              <ShieldCheck className="mt-0.5 size-4 text-primary" />
               <p className="text-sm text-muted-foreground">
                 <span className="font-medium text-foreground">Adult-led creation.</span> Keep the workflow suitable for family listening and classroom sharing.
               </p>
@@ -458,7 +470,7 @@ function Home() {
       <section id="traditional" className="border-y border-border bg-muted/25">
         <div className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-8 md:px-6 md:py-12">
           <div className="max-w-2xl">
-            <p className="text-sm font-medium text-teal-700 dark:text-teal-300">A better way to produce children&apos;s audio</p>
+            <p className="text-sm font-medium text-primary">A better way to produce children&apos;s audio</p>
             <h2 className="mt-2 text-3xl font-semibold leading-tight">Less file juggling, more story building.</h2>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
               Traditional audio production asks families and teachers to manage scripts, recordings, voices, and exports by hand. Bulbul Studio keeps those pieces connected from the first prompt.
@@ -505,7 +517,7 @@ function Home() {
         <div className="mx-auto w-full max-w-7xl px-4 py-8 md:px-6 md:py-12">
           <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="text-sm font-medium text-teal-700 dark:text-teal-300">Loved by early storytellers</p>
+              <p className="text-sm font-medium text-primary">Loved by early storytellers</p>
               <h2 className="mt-2 text-3xl font-semibold leading-tight">Made for grown-ups creating for children.</h2>
             </div>
             <p className="max-w-sm text-sm leading-6 text-muted-foreground">

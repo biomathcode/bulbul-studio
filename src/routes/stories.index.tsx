@@ -126,6 +126,9 @@ function StoriesIndexRoute() {
             <Button asChild variant="ghost" size="sm">
               <Link to="/">Create</Link>
             </Button>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/story-builder">Script builder</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link to="/audio">Audio library</Link>
             </Button>
@@ -136,14 +139,14 @@ function StoriesIndexRoute() {
       <section className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-8 md:px-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-teal-700 dark:text-teal-300">Story workspaces</p>
+            <p className="text-sm font-medium text-primary">Story workspaces</p>
             <h1 className="mt-2 text-3xl font-semibold leading-tight">Your stories</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               Reopen saved scripts, voice casts, generated audio, and timeline edits from one place.
             </p>
           </div>
           <Button asChild>
-            <Link to="/">Create a new story</Link>
+            <Link to="/story-builder">Create with characters</Link>
           </Button>
         </div>
 

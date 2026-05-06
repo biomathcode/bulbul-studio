@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as StoryBuilderRouteImport } from './routes/story-builder'
 import { Route as StoriesRouteImport } from './routes/stories'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as LoginRouteImport } from './routes/login'
@@ -30,6 +31,11 @@ import { Route as ApiAudioUploadRecordingRouteImport } from './routes/api/audio/
 import { Route as ApiAudioGenerateRouteImport } from './routes/api/audio/generate'
 import { Route as ApiStorageIntegrationsProviderRouteImport } from './routes/api/storage/integrations.$provider'
 
+const StoryBuilderRoute = StoryBuilderRouteImport.update({
+  id: '/story-builder',
+  path: '/story-builder',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoriesRoute = StoriesRouteImport.update({
   id: '/stories',
   path: '/stories',
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/stories': typeof StoriesRouteWithChildren
+  '/story-builder': typeof StoryBuilderRoute
   '/api/stories': typeof ApiStoriesRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
   '/stories/$id': typeof StoriesIdRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/integrations': typeof IntegrationsRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/story-builder': typeof StoryBuilderRoute
   '/api/stories': typeof ApiStoriesRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
   '/stories/$id': typeof StoriesIdRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/stories': typeof StoriesRouteWithChildren
+  '/story-builder': typeof StoryBuilderRoute
   '/api/stories': typeof ApiStoriesRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
   '/stories/$id': typeof StoriesIdRoute
@@ -208,6 +217,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/signup'
     | '/stories'
+    | '/story-builder'
     | '/api/stories'
     | '/api/users'
     | '/stories/$id'
@@ -229,6 +239,7 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/login'
     | '/signup'
+    | '/story-builder'
     | '/api/stories'
     | '/api/users'
     | '/stories/$id'
@@ -251,6 +262,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/signup'
     | '/stories'
+    | '/story-builder'
     | '/api/stories'
     | '/api/users'
     | '/stories/$id'
@@ -274,6 +286,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SignupRoute: typeof SignupRoute
   StoriesRoute: typeof StoriesRouteWithChildren
+  StoryBuilderRoute: typeof StoryBuilderRoute
   ApiStoriesRoute: typeof ApiStoriesRouteWithChildren
   ApiUsersRoute: typeof ApiUsersRouteWithChildren
   ApiAudioGenerateRoute: typeof ApiAudioGenerateRoute
@@ -286,6 +299,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/story-builder': {
+      id: '/story-builder'
+      path: '/story-builder'
+      fullPath: '/story-builder'
+      preLoaderRoute: typeof StoryBuilderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/stories': {
       id: '/stories'
       path: '/stories'
@@ -488,6 +508,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SignupRoute: SignupRoute,
   StoriesRoute: StoriesRouteWithChildren,
+  StoryBuilderRoute: StoryBuilderRoute,
   ApiStoriesRoute: ApiStoriesRouteWithChildren,
   ApiUsersRoute: ApiUsersRouteWithChildren,
   ApiAudioGenerateRoute: ApiAudioGenerateRoute,
